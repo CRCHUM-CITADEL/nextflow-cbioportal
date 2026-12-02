@@ -12,6 +12,7 @@ include { BUILD_ANON_LINKING } from '../modules/local/build_anon_linking/main'
 include { PACKAGE_CBIOPORTAL } from '../modules/local/package_cbioportal/main'
 include { CNV_DEPTH_QC       } from '../modules/local/cnv_depth_qc/main'
 include { SCREEN_SAMPLES     } from '../modules/local/screen_samples/main'
+include { VCF_TO_SEG         } from '../modules/local/vcf_to_seg/main'
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -47,8 +48,25 @@ workflow AMPLISEQ_CBIOPORTAL {
         ch_screen_rna_bad  = Channel.value([])
     }
 
+    // -------------------------------------------------------------------------
+    // Linking file: a sample whose subject has no row would keep its anonymised ID, so it is dropped
+    // -------------------------------------------------------------------------
+    def linked_subjects = file(params.linking_file, checkIfExists: true).readLines().drop(1)
+        .collect { line -> line.split('\t')[0].trim().toUpperCase() }.findAll { it } as Set
+    ch_samplesheet_linking = ch_samplesheet.branch { row ->
+        linked: row.subject_id.trim().toUpperCase() in linked_subjects
+        unlinked: true
+    }
+    ch_samplesheet_linking.unlinked
+        .map { row -> "${row.sample_id}\t${row.subject_id}\t${row.folder_location}" }
+        .collectFile(name: 'unlinked_samples.tsv', storeDir: "${params.outdir}/qc", newLine: true,
+                     seed: "sample_id\tsubject_id\tfolder_location", sort: true)
+    ch_samplesheet_linking.unlinked.count().subscribe { n ->
+        if (n) log.warn "${n} sample(s) dropped: subject not in the linking file (see ${params.outdir}/qc/unlinked_samples.tsv)"
+    }
+
     // Wrapped in a list so combine does not flatten the ID list into the row
-    ch_samplesheet_kept = ch_samplesheet
+    ch_samplesheet_kept = ch_samplesheet_linking.linked
         .combine(ch_screen_excluded.map { ids -> [ids] })
         .filter { row, excluded -> !(row.sample_id in excluded) }
         .map { row, excluded -> row }
@@ -78,10 +96,10 @@ workflow AMPLISEQ_CBIOPORTAL {
         }
 
     // -------------------------------------------------------------------------
-    // Incremental skip: branch samples by whether all 4 per-sample outputs exist
+    // Incremental skip: branch samples by whether the 3 per-sample outputs exist (_seg.txt is separate)
     // -------------------------------------------------------------------------
     ch_samples_branched = ch_samples.branch { meta, tsv, folder, vcf ->
-        existing: ['_sv.txt', '_cna.txt', '_seg.txt', '_mutations.txt'].every { suffix ->
+        existing: ['_sv.txt', '_cna.txt', '_mutations.txt'].every { suffix ->
             file("${params.outdir}/samples/${meta.sample_id}/${meta.sample_id}${suffix}").exists()
         }
         new_sample: true
@@ -92,7 +110,7 @@ workflow AMPLISEQ_CBIOPORTAL {
     }
 
     // -------------------------------------------------------------------------
-    // Per-sample: format SV, CNA, mutations, and seg (new samples only)
+    // Per-sample: format SV, CNA and mutations (new samples only)
     // -------------------------------------------------------------------------
     ch_tsv_new       = ch_samples_branched.new_sample.map { meta, tsv, folder, vcf -> tuple(meta, tsv) }
     ch_vcf_input_new = ch_samples_branched.new_sample.map { meta, tsv, folder, vcf -> tuple(meta, folder, vcf) }
@@ -111,8 +129,20 @@ workflow AMPLISEQ_CBIOPORTAL {
     ch_existing_mutations = ch_samples_branched.existing.map { meta, tsv, folder, vcf ->
         file("${params.outdir}/samples/${meta.sample_id}/${meta.sample_id}_mutations.txt")
     }
-    ch_existing_seg       = ch_samples_branched.existing.map { meta, tsv, folder, vcf ->
-        file("${params.outdir}/samples/${meta.sample_id}/${meta.sample_id}_seg.txt")
+
+    // -------------------------------------------------------------------------
+    // Segments: only with include_seg; built for every sample without a cached _seg.txt
+    // -------------------------------------------------------------------------
+    ch_seg = Channel.empty()
+    if (params.include_seg.toString().toBoolean()) {
+        ch_seg_branched = ch_samples.branch { meta, tsv, folder, vcf ->
+            cached: file("${params.outdir}/samples/${meta.sample_id}/${meta.sample_id}_seg.txt").exists()
+            todo: true
+        }
+        VCF_TO_SEG(ch_seg_branched.todo.map { meta, tsv, folder, vcf -> tuple(meta, folder) })
+        ch_seg = VCF_TO_SEG.out.mix(ch_seg_branched.cached.map { meta, tsv, folder, vcf ->
+            file("${params.outdir}/samples/${meta.sample_id}/${meta.sample_id}_seg.txt")
+        })
     }
 
     // -------------------------------------------------------------------------
@@ -166,7 +196,7 @@ workflow AMPLISEQ_CBIOPORTAL {
         PER_SAMPLE_FORMAT.out.sv.mix(ch_existing_sv).collect(),
         PER_SAMPLE_FORMAT.out.cna.mix(ch_existing_cna).collect(),
         PER_SAMPLE_FORMAT.out.mutations.mix(ch_existing_mutations).collect(),
-        PER_SAMPLE_FORMAT.out.seg.mix(ch_existing_seg).collect(),
+        ch_seg.collect(),
         ch_output_linking,
         ch_cnv_failed,
         ch_screen_drop_sv

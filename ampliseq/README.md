@@ -56,6 +56,8 @@ All listed columns are required. Other columns are ignored. `Unknown` and empty 
 
 > The `sample_id` column in the sample file must use the **deanonymized** (real) sample IDs — the same values that appear in the `deanon_sample_id` column of the linking file. Outputs are scoped to the samplesheet: only samples present in the samplesheet appear in `data_clinical_sample.txt`, `data_clinical_patient.txt`, and `case_lists/`, even if the sample file and patient file contain additional entries.
 
+> Samples whose `subject_id` is not in the linking file's first column (case-insensitive) are dropped before processing, with a warning and a list in `<outdir>/qc/unlinked_samples.tsv`: without a linking row they could only reach cBioPortal under their anonymised ID, which the validator rejects.
+
 ### 2. Run the pipeline
 
 ```bash
@@ -163,7 +165,7 @@ Segment data (`data_seg.txt`, `meta_seg.txt`) is off by default. cBioPortal comp
 nextflow run main.nf ... --include_seg true [--seg_mean_mode log2|cn]
 ```
 
-`log2` (default) writes `log2(CN/2)` and keeps CN=2 segments; `cn` writes the raw copy number and drops CN=2. After changing the mode, delete `{outdir}/samples/*/*_seg.txt`. A study already imported with segment data keeps its FGA values until it is deleted and re-imported.
+`log2` (default) writes `log2(CN/2)` and keeps CN=2 segments; `cn` writes the raw copy number and drops CN=2. Segments are only computed with `--include_seg true`; turning it on later builds them for cached samples without reprocessing anything else. After changing the mode, delete `{outdir}/samples/*/*_seg.txt`. A study already imported with segment data keeps its FGA values until it is deleted and re-imported.
 
 #### gnomAD frequencies
 
@@ -244,8 +246,8 @@ nextflow run main.nf --input samplesheet_v2.csv --outdir results/ ...
 # → existing samples skipped, new samples processed, outputs updated
 ```
 
-A sample is skipped when all four files exist under `results/samples/{sample_id}/`:
-`{sample_id}_sv.txt`, `{sample_id}_cna.txt`, `{sample_id}_seg.txt`, `{sample_id}_mutations.txt`
+A sample is skipped when all three files exist under `results/samples/{sample_id}/`:
+`{sample_id}_sv.txt`, `{sample_id}_cna.txt`, `{sample_id}_mutations.txt`. With `--include_seg true`, `{sample_id}_seg.txt` is built for any sample that lacks it, without reprocessing the rest.
 
 ### Running standalone scripts (without Nextflow)
 

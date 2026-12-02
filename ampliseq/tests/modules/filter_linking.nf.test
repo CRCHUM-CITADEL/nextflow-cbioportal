@@ -6,7 +6,7 @@ nextflow_process {
     tag "module"
 
     // A subject with several runs keeps every run as its own sample, numbered by run order
-    // (version sort: _998 before _1234); a single-run subject keeps its plain ID
+    // (version sort: _998 before _1234); a single-run subject keeps its plain ID; linking keys match case-insensitively
     test("Several runs of one subject get _rep1, _rep2 in run order") {
 
         when {
@@ -17,12 +17,14 @@ nextflow_process {
                 file("${params.outdir}/fl/pairs.txt").text =
                     'SUBJ_A\\tsubj_a_1234\\n' +
                     'SUBJ_B\\tsubj_b_7\\n' +
-                    'SUBJ_A\\tsubj_a_998\\n'
+                    'SUBJ_A\\tsubj_a_998\\n' +
+                    'SUBJ_D\\tsubj_d_3\\n'
                 file("${params.outdir}/fl/linking.txt").text =
                     'sample_id\\tdeanon_sample_id\\tdeanon_patient_id\\n' +
                     'SUBJ_A\\tREAL_A_01\\tPAT_A\\n' +
                     'SUBJ_B\\tREAL_B_01\\tPAT_B\\n' +
-                    'SUBJ_C\\tREAL_C_01\\tPAT_C\\n'
+                    'SUBJ_C\\tREAL_C_01\\tPAT_C\\n' +
+                    'subj_d\\tREAL_D_01\\tPAT_D\\n'
                 input[0] = file("${params.outdir}/fl/pairs.txt")
                 input[1] = file("${params.outdir}/fl/linking.txt")
                 """
@@ -36,6 +38,7 @@ nextflow_process {
                 'subj_a_998\tREAL_A_01_rep1\tPAT_A',
                 'subj_a_1234\tREAL_A_01_rep2\tPAT_A',
                 'subj_b_7\tREAL_B_01\tPAT_B',
+                'subj_d_3\tREAL_D_01\tPAT_D',
             ] : "SUBJ_C is not in the samplesheet"
         }
     }

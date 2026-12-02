@@ -6,7 +6,6 @@ include { DOWNLOAD_MAFSMITH     } from '../../../modules/local/download_mafsmith
 include { PREPARE_MAFSMITH      } from '../../../modules/local/prepare_mafsmith/main.nf'
 include { FILTER_MUTATIONS      } from '../../../modules/local/filter_mutations/main.nf'
 include { PASSTHROUGH_MUTATIONS } from '../../../modules/local/passthrough_mutations/main.nf'
-include { VCF_TO_SEG            } from '../../../modules/local/vcf_to_seg/main.nf'
 
 workflow PER_SAMPLE_FORMAT {
 
@@ -24,12 +23,6 @@ workflow PER_SAMPLE_FORMAT {
     FORMAT_CNA(ch_tsv, gene_panel)
     ch_sv = FORMAT_SV.out
     ch_cna = FORMAT_CNA.out
-
-    // -------------------------------------------------------------------------
-    // Segmentation: CNV VCF → .seg
-    // -------------------------------------------------------------------------
-    VCF_TO_SEG(ch_folder)
-    ch_seg = VCF_TO_SEG.out
 
     // -------------------------------------------------------------------------
     // Mutations: VCF → MAF, then optionally keep only mutations overlapping TSV regions
@@ -73,5 +66,4 @@ workflow PER_SAMPLE_FORMAT {
     sv        = ch_sv
     cna       = ch_cna
     mutations = ch_mutations
-    seg       = ch_seg
 }

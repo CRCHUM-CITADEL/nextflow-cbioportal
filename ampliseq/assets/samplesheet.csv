@@ -2,3 +2,4 @@ group,subject_id,sample_id,folder_location,phased_vcf
 cohort_A,1sample_001,1sample_001_01,assets/samples/SAMPLE_001,assets/phased/SAMPLE_001.pisces.phased.vcf
 cohort_A,1sample_001,1sample_001_02,assets/samples/SAMPLE_001_RUN2,
 cohort_A,1sample_002,1sample_002_01,assets/samples/SAMPLE_002,
+cohort_A,1sample_099,1sample_099_01,assets/samples/SAMPLE_002,

@@ -64,3 +64,22 @@ def test_no_phased_column_without_the_flag(tmp_path):
     make_sample(tmp_path / "root" / "C1", "1000_23BM1-1-A01-1", "23bm1_1000")
     rows, _ = run(tmp_path)
     assert list(rows[0]) == ["group", "subject_id", "sample_id", "folder_location"]
+
+
+def test_sample_folders_next_to_an_excluded_folder(tmp_path):
+    # Real layout: Cohort_x/ holds the sample folders and an excluded/ folder side by side
+    root = tmp_path / "root"
+    make_sample(root, "1000_23BM1-1-A01-1", "23bm1_1000")
+    make_sample(root, "1001_23BM2-1-A01-1", "23bm2_1001")
+    make_sample(root / "excluded", "1002_23BM3-1-A01-1", "23bm3_1002")
+    rows, res = run(tmp_path)
+    assert [(r["group"], r["sample_id"]) for r in rows] == [("root", "23bm1_1000"), ("root", "23bm2_1001")]
+    assert "Skipping folder: excluded" in res.stdout
+
+
+def test_cohort_folders_and_direct_sample_folders_both_kept(tmp_path):
+    root = tmp_path / "root"
+    make_sample(root, "1000_23BM1-1-A01-1", "23bm1_1000")
+    make_sample(root / "Cohort_B", "1001_23BM2-1-A01-1", "23bm2_1001")
+    rows, _ = run(tmp_path)
+    assert sorted((r["group"], r["sample_id"]) for r in rows) == [("Cohort_B", "23bm2_1001"), ("root", "23bm1_1000")]

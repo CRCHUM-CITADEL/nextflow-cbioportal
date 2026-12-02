@@ -14,7 +14,9 @@ Arguments:
                 name without its leading `<digits>_`, the folder name, or the sample_id; empty
                 when none matches.
 
-The cohort subdirectory name becomes the `group` column.
+The cohort subdirectory name becomes the `group` column. Sample folders sitting directly in
+input_dir are included too, with input_dir's name as their group, even when input_dir also has
+cohort subdirectories. A subdirectory named `excluded` (any case) is skipped.
 The subject_id is derived from the sample folder name (part after the first `_`).
 The sample_id is the prefix before `-basespace-` in the pisces VCF filename.
 
@@ -36,6 +38,7 @@ from sample_ids import strip_folder_prefix
 
 PISCES_PATTERN = re.compile(r"^(.+)-basespace-pisces\.final\.vcf\.gz$", re.IGNORECASE)
 TSV_PATTERN = re.compile(r"^analysis_.+_export\.tsv$", re.IGNORECASE)
+SKIP_DIRS = {"excluded"}  # folder names never read as cohorts (case-insensitive)
 PHASED_PATTERN = re.compile(r"^(.+)\.pisces\.phased\.vcf(\.gz)?$", re.IGNORECASE)
 
 
@@ -173,27 +176,28 @@ def main():
         writer = csv.DictWriter(fh, fieldnames=fieldnames)
         writer.writeheader()
 
-        # Each immediate subdirectory that is NOT itself a sample dir is treated as a cohort dir.
-        cohort_dirs = sorted(
-            d for d in input_dir.iterdir() if d.is_dir() and not is_sample_dir(d)
-        )
-        # If the input_dir itself contains sample dirs directly, treat it as the cohort.
-        direct_samples = [d for d in input_dir.iterdir() if is_sample_dir(d)]
+        # Sample dirs directly in input_dir form a cohort named after input_dir; every other
+        # subdirectory is a cohort dir, except skipped ones (e.g. a folder of excluded samples).
+        subdirs = sorted(d for d in input_dir.iterdir() if d.is_dir())
+        direct_samples = [d for d in subdirs if is_sample_dir(d)]
+        skipped = [d for d in subdirs if d not in direct_samples and d.name.lower() in SKIP_DIRS]
+        cohort_dirs = [d for d in subdirs if d not in direct_samples and d not in skipped]
 
-        if cohort_dirs:
-            for cohort_dir in cohort_dirs:
-                group = cohort_dir.name
-                print(f"Processing cohort: {group}")
-                n = process_cohort(cohort_dir, group, writer, phased, phased_used, phased_missing)
-                print(f"  -> {n} sample(s) added")
-                total_rows += n
-        elif direct_samples:
+        for d in skipped:
+            print(f"Skipping folder: {d.name}")
+        if direct_samples:
             group = input_dir.name
-            print(f"Processing cohort: {group} (input_dir used as cohort)")
+            print(f"Processing cohort: {group} (sample folders directly in input_dir)")
             n = process_cohort(input_dir, group, writer, phased, phased_used, phased_missing)
             print(f"  -> {n} sample(s) added")
             total_rows += n
-        else:
+        for cohort_dir in cohort_dirs:
+            group = cohort_dir.name
+            print(f"Processing cohort: {group}")
+            n = process_cohort(cohort_dir, group, writer, phased, phased_used, phased_missing)
+            print(f"  -> {n} sample(s) added")
+            total_rows += n
+        if not direct_samples and not cohort_dirs:
             print(f"WARNING: no cohort or sample directories found under '{input_dir}'", file=sys.stderr)
 
     print(f"\nWrote {total_rows} row(s) to '{output_path}'")

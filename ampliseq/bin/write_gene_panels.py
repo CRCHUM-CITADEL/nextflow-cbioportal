@@ -2,7 +2,8 @@
 """
 Write cBioPortal gene panel files from the pipeline's gene panel TSV (see filter_gene_panel.py).
 
-Usage: write_gene_panels.py <gene_panel.tsv> <linking_file> <study_id> [--cnv-failed ID ...] [--exclude G1,G2]
+Usage: write_gene_panels.py <gene_panel.tsv> <linking_file> <study_id> [--cnv-failed ID ...] [--sv-failed ID ...]
+                            [--exclude G1,G2]
 
 Writes to the current directory:
   gene_panels/gene_panel_<study_id>_<type>.txt  panel definitions (stable_id, description,
@@ -13,7 +14,8 @@ Writes to the current directory:
 
 The matrix marks every sample as profiled with the panel, so cBioPortal's frequency denominator
 is the whole cohort instead of only the samples with data. Samples that failed CNV depth QC
-(--cnv-failed, anonymised sample_id) get NA for cna: not profiled, as in the CNA case lists.
+(--cnv-failed, anonymised sample_id) get NA for cna: not profiled, as in the CNA case lists. Samples whose
+fusions the screening file drops (--sv-failed) get NA for structural_variants, as in cases_sv.txt.
 Genes in --exclude (exclude_genes, dropped from the data) are left out of every panel.
 """
 
@@ -36,6 +38,7 @@ def main():
     parser.add_argument("linking_file")
     parser.add_argument("study_id")
     parser.add_argument("--cnv-failed", nargs="*", default=[])
+    parser.add_argument("--sv-failed", nargs="*", default=[])
     parser.add_argument("--exclude", default="")
     args = parser.parse_args()
 
@@ -56,6 +59,7 @@ def main():
             fh.write("gene_list:\t" + "\t".join(genes) + "\n")
 
     failed = set(args.cnv_failed)
+    sv_failed = set(args.sv_failed)
     samples = []
     with open(args.linking_file) as fh:
         next(fh, None)
@@ -69,7 +73,8 @@ def main():
         for anon_id, sample_id in samples:
             row = [sample_id]
             for t in PROFILES:
-                row.append("NA" if t == "cna" and anon_id in failed else panel_ids[t])
+                not_profiled = (t == "cna" and anon_id in failed) or (t == "sv" and anon_id in sv_failed)
+                row.append("NA" if not_profiled else panel_ids[t])
             fh.write("\t".join(row) + "\n")
 
     with open("meta_gene_panel_matrix.txt", "w") as fh:
@@ -80,7 +85,9 @@ def main():
             "data_filename: data_gene_panel_matrix.txt\n"
         )
 
-    print(f"gene panel matrix: {len(samples)} samples, {len(failed & {a for a, _ in samples})} with cna = NA")
+    ids = {a for a, _ in samples}
+    print(f"gene panel matrix: {len(samples)} samples, {len(failed & ids)} with cna = NA, "
+          f"{len(sv_failed & ids)} with structural_variants = NA")
 
 
 if __name__ == "__main__":

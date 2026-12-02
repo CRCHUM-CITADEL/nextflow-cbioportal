@@ -1,0 +1,39 @@
+nextflow_process {
+
+    name "Test WRITE_CASE_LISTS"
+    script "modules/local/write_case_lists/main.nf"
+    process "WRITE_CASE_LISTS"
+    tag "module"
+
+    // CNV depth QC failures leave the CNA lists, screening fusion drops leave the SV list: not profiled
+    test("CNV QC failures out of the CNA lists, screening fusion drops out of the SV list") {
+
+        when {
+            params { outdir = "$outputDir" }
+            process {
+                """
+                file("${params.outdir}/cl").mkdirs()
+                file("${params.outdir}/cl/linking.txt").text =
+                    'sample_id\\tdeanon_sample_id\\tdeanon_patient_id\\n' +
+                    'A1\\tREAL_1\\tP1\\n' +
+                    'A2\\tREAL_2\\tP2\\n' +
+                    'A3\\tREAL_3\\tP3\\n'
+                input[0] = file("${params.outdir}/cl/linking.txt")
+                input[1] = ['A2']
+                input[2] = ['A3']
+                input[3] = 'test_study'
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            def dir = process.out[0][0].toString()
+            def ids = { String f -> path("${dir}/${f}").readLines().find { it.startsWith('case_list_ids: ') } - 'case_list_ids: ' }
+            assert ids('cases_sequenced.txt') == 'REAL_1\tREAL_2\tREAL_3'
+            assert ids('cases_cna.txt') == 'REAL_1\tREAL_3'
+            assert ids('cases_cnaseq.txt') == 'REAL_1\tREAL_3'
+            assert ids('cases_sv.txt') == 'REAL_1\tREAL_2'
+        }
+    }
+}

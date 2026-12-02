@@ -30,6 +30,13 @@
                 "format": "directory-path",
                 "exists": true,
                 "description": "Path to sample directory containing analysis_*_export.tsv and *-basespace-pisces.final.vcf.gz"
+            },
+            "phased_vcf": {
+                "type": "string",
+                "format": "file-path",
+                "exists": true,
+                "pattern": "^\\S+\\.vcf(\\.gz)?$",
+                "description": "Optional WhatsHap-phased Pisces VCF (<name>.pisces.phased.vcf[.gz]); replaces the folder's Pisces VCF and adds Phasing.* columns. Filled by generate_samplesheet.py --phased-vcf-dir"
             }
         },
         "required": ["group", "subject_id", "sample_id", "folder_location"]

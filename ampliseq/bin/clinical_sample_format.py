@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """
 Transform deanonymised clinical sample data to cBioPortal sample input format.
-Usage: python3 format_clinical_sample.py <input_file>
+Usage: python3 clinical_sample_format.py <sample_file> [<linking_file>] [--rna-quality] [--rna-bad ID ...]
+
+--rna-quality adds an RNA_QUALITY column (screening file): `Bad` for the --rna-bad samples (samplesheet
+sample_id, mapped through the linking file's sample_id -> deanon_sample_id), `NA` for the rest.
 """
 
-import sys
+import argparse
 import os
+
 import pandas as pd
 
 HEADER_LINES = [
@@ -22,17 +26,26 @@ def transform_value(val):
         return "NA"
     return val
 
+
+RNA_HEADER = ["RNA quality", "Bad when RNA aligned reads were insufficient (screening file)", "STRING", "1", "RNA_QUALITY"]
+
+
 def main():
-    if len(sys.argv) not in (2, 3):
-        print(f"Usage: {sys.argv[0]} <sample_file> [<linking_file>]", file=sys.stderr)
-        sys.exit(1)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("sample_file")
+    parser.add_argument("linking_file", nargs="?")
+    parser.add_argument("--rna-quality", action="store_true")
+    parser.add_argument("--rna-bad", nargs="*", default=[])
+    args = parser.parse_args()
 
-    df = pd.read_csv(sys.argv[1], sep="\t", dtype=str)
+    df = pd.read_csv(args.sample_file, sep="\t", dtype=str)
 
-    if len(sys.argv) == 3:
-        linking = pd.read_csv(sys.argv[2], sep="\t", dtype=str)
+    rna_bad = set(args.rna_bad)
+    if args.linking_file:
+        linking = pd.read_csv(args.linking_file, sep="\t", dtype=str)
         allowed = set(linking["deanon_sample_id"])
         df = df[df["sample_id"].isin(allowed)]
+        rna_bad = set(linking.loc[linking["sample_id"].isin(rna_bad), "deanon_sample_id"]) | rna_bad
 
     out = pd.DataFrame({
         "PATIENT_ID":            df["patient_id"],
@@ -44,13 +57,18 @@ def main():
         "METASTATIC_SITE":       df["metastatic_tumor_site"].apply(transform_value),
         "TUMOR_PURITY":          df["tumor_purity"].apply(transform_value),
     })
+    header = HEADER_LINES
+    if args.rna_quality:
+        out["RNA_QUALITY"] = ["Bad" if s in rna_bad else "NA" for s in df["sample_id"]]
+        header = [f"{line}\t{extra}" for line, extra in zip(HEADER_LINES, RNA_HEADER)]
 
     out_path = os.path.join(os.getcwd(), "data_clinical_sample.txt")
     with open(out_path, "w") as f:
-        f.write("\n".join(HEADER_LINES) + "\n")
+        f.write("\n".join(header) + "\n")
         out.to_csv(f, sep="\t", index=False, header=False)
 
-    print(f"Written: {out_path} ({len(out)} samples)")
+    rna_note = f", {int((out['RNA_QUALITY'] == 'Bad').sum())} with bad RNA quality" if args.rna_quality else ""
+    print(f"Written: {out_path} ({len(out)} samples{rna_note})")
 
 if __name__ == "__main__":
     main()

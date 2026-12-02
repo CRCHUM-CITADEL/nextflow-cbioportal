@@ -3,7 +3,7 @@ process FILTER_CNV_SAMPLES {
 
     input:
     path(data_file)
-    val(failed_ids)   // list of sample IDs that failed CNV depth QC
+    val(failed_ids)   // sample IDs whose rows are dropped (CNV depth QC failures, screening fusion drops)
     val(id_column)    // header name of the sample ID column (e.g. Sample_Id, ID)
 
     output:
@@ -12,7 +12,7 @@ process FILTER_CNV_SAMPLES {
     script:
     """
     mkdir -p filtered
-    # Drop rows whose sample ID failed CNV depth QC (header always kept)
+    # Drop rows of the listed sample IDs (header always kept)
     awk -F'\\t' -v name="${id_column}" -v failed="${failed_ids.join(' ')}" '
         BEGIN  { n = split(failed, ids, " "); for (i = 1; i <= n; i++) skip[ids[i]] = 1 }
         FNR==1 {

@@ -53,4 +53,29 @@ nextflow_process {
             assert path(process.out[0][0].toString()).readLines().size() == 2
         }
     }
+
+    // Screening file: the same filter drops the fusions of No_supporting_reads samples from data_sv.txt
+    test("Drops SV rows of screening fusion-drop samples") {
+
+        when {
+            params { outdir = "$outputDir" }
+            process {
+                """
+                file("${params.outdir}/sv_inputs").mkdirs()
+                file("${params.outdir}/sv_inputs/data_sv.txt").text =
+                    'Sample_Id\\tSite1_Hugo_Symbol\\tSite2_Hugo_Symbol\\n' +
+                    'S1\\tEML4\\tALK\\n' +
+                    'S2\\tCD74\\tROS1\\n'
+                input[0] = file("${params.outdir}/sv_inputs/data_sv.txt")
+                input[1] = ['S2']
+                input[2] = 'Sample_Id'
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            assert path(process.out[0][0].toString()).readLines() == ['Sample_Id\tSite1_Hugo_Symbol\tSite2_Hugo_Symbol', 'S1\tEML4\tALK']
+        }
+    }
 }

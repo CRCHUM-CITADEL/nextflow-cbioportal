@@ -9,6 +9,7 @@ include { FILTER_GENE_PANEL as FILTER_GENE_PANEL_SV        } from '../../../modu
 include { FILTER_MUTATIONS_AF } from '../../../modules/local/filter_mutations_af/main'
 include { FILTER_CNV_SAMPLES as FILTER_CNV_SAMPLES_CNA } from '../../../modules/local/filter_cnv_samples/main'
 include { FILTER_CNV_SAMPLES as FILTER_CNV_SAMPLES_SEG } from '../../../modules/local/filter_cnv_samples/main'
+include { FILTER_CNV_SAMPLES as FILTER_SCREEN_SV       } from '../../../modules/local/filter_cnv_samples/main'
 include { DEANON_MUTATIONS    } from '../../../modules/local/deanon_mutations/main'
 include { DEANON_SV           } from '../../../modules/local/deanon_sv/main'
 include { DEANON_CNA          } from '../../../modules/local/deanon_cna/main'
@@ -23,6 +24,7 @@ workflow MERGE_DEANON {
     ch_seg_files      // channel: collected per-sample seg files
     ch_linking        // value channel: linking file
     ch_cnv_failed     // channel: list of sample IDs that failed CNV depth QC
+    ch_screen_drop_sv // channel: list of sample IDs whose fusions the screening file drops
 
     main:
     MERGE_SV(ch_sv_files)
@@ -63,6 +65,12 @@ workflow MERGE_DEANON {
     if (params.filter_cnv_depth.toString().toBoolean()) {
         FILTER_CNV_SAMPLES_CNA(ch_cna, ch_cnv_failed, 'Sample_Id')
         ch_cna = FILTER_CNV_SAMPLES_CNA.out
+    }
+
+    // Screening file: no_supporting_reads samples lose their fusions (cached samples too)
+    if (params.screening_file && params.screening_file.toString() != 'null') {
+        FILTER_SCREEN_SV(ch_sv, ch_screen_drop_sv, 'Sample_Id')
+        ch_sv = FILTER_SCREEN_SV.out
     }
 
     DEANON_MUTATIONS(ch_mutations, ch_linking)

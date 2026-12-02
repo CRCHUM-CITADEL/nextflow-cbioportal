@@ -1,0 +1,59 @@
+nextflow_process {
+
+    name "Test CLINICAL_SAMPLES"
+    script "modules/local/clinical_samples/main.nf"
+    process "CLINICAL_SAMPLES"
+    tag "module"
+    tag "screening"
+
+    // RNA list holds samplesheet (anonymised) IDs, mapped to the deanonymised SAMPLE_ID via the linking file
+    test("RNA_QUALITY column with a screening file") {
+
+        when {
+            params {
+                outdir         = "$outputDir"
+                screening_file = "screening.csv" // any value turns the column on (the module does not read it)
+            }
+            process {
+                """
+                input[0] = file('${projectDir}/assets/sample_file.txt')
+                input[1] = file('${projectDir}/assets/linking_file.txt')
+                input[2] = ['1SAMPLE_002']
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            def lines = path(process.out[0][0].toString()).readLines()
+            assert lines[0].endsWith('\tRNA quality')
+            assert lines[2].endsWith('\tSTRING') && lines[3].endsWith('\t1')
+            assert lines[4].endsWith('\tRNA_QUALITY')
+            def rows = lines.drop(5).collect { it.split('\t', -1) }
+            assert rows.collectEntries { [(it[1]): it[-1]] } == ['REAL_001_01': 'NA', 'REAL_002_01': 'Bad']
+        }
+    }
+
+    test("No RNA_QUALITY column without a screening file") {
+
+        when {
+            params {
+                outdir         = "$outputDir"
+                screening_file = null // the test profile sets one
+            }
+            process {
+                """
+                input[0] = file('${projectDir}/assets/sample_file.txt')
+                input[1] = file('${projectDir}/assets/linking_file.txt')
+                input[2] = []
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            def lines = path(process.out[0][0].toString()).readLines()
+            assert lines[4] == 'PATIENT_ID\tSAMPLE_ID\tCANCER_TYPE\tCANCER_TYPE_DETAILED\tSAMPLE_TYPE\tPRIMARY_SITE\tMETASTATIC_SITE\tTUMOR_PURITY'
+        }
+    }
+}

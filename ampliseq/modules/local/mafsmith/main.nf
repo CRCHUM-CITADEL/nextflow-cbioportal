@@ -3,7 +3,7 @@ process MAFSMITH {
     label "mafsmith"
 
     input:
-    tuple val(meta), path(sample_folder)
+    tuple val(meta), path(sample_folder), path(vcf) // vcf: WhatsHap-phased Pisces VCF, or [] = the folder's Pisces VCF
     path(mafsmith_data) // mafsmith home: <data>/GRCh37/{reference.fa,genes.gff3.gz}
     path(custom_enst)   // preferred transcripts, one unversioned ENST per line ([] = none)
 
@@ -19,8 +19,12 @@ process MAFSMITH {
     // Without it mafsmith picks the longest cDNA (GRCh37.87 has no canonical tags): BRAF V600E came out V208E
     def enst_arg   = custom_enst ? '--custom-enst preferred_transcripts.txt' : ''
     def enst_unzip = custom_enst ? "zcat -f ${custom_enst} > preferred_transcripts.txt" : ''
+    def phasing    = vcf ? '--phasing' : ''  // Phasing.* columns from the phased VCF's GT/PS
     """
-    VCF=\$(find -L "${sample_folder}" -maxdepth 1 \\( -name '*-basespace-pisces.final.vcf.gz' -o -name '*-basespace-pisces.final.vcf' \\) | head -1)
+    VCF="${vcf}"
+    if [ -z "\$VCF" ]; then
+        VCF=\$(find -L "${sample_folder}" -maxdepth 1 \\( -name '*-basespace-pisces.final.vcf.gz' -o -name '*-basespace-pisces.final.vcf' \\) | head -1)
+    fi
     [ -n "\$VCF" ] || { echo "ERROR: No VCF found in ${sample_folder}" >&2; exit 1; }
 
     # An empty bundle (e.g. left in assets/mafsmith by a -stub-run of DOWNLOAD_MAFSMITH) would
@@ -96,7 +100,7 @@ process MAFSMITH {
     # fastVEP has no dbSNP/ClinVar/COSMIC/1000G sources, so mafsmith leaves dbSNP_RS,
     # Existing_variation, CLIN_SIG and AF empty; fill them from the VCF ID column and the
     # Nirvana INFO fields (clinvar, cosmic, AF1000G) the Pisces VCFs already carry.
-    maf_add_vcf_annotations.py "${meta.sample_id}.restored.maf" "${meta.sample_id}.pass.vcf" "${meta.sample_id}.maf"
+    maf_add_vcf_annotations.py "${meta.sample_id}.restored.maf" "${meta.sample_id}.pass.vcf" "${meta.sample_id}.maf" ${phasing}
     """
 
     stub:

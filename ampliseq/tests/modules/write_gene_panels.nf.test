@@ -6,7 +6,7 @@ nextflow_process {
     tag "module"
 
     // Every sample is profiled with the panel, so cBioPortal's denominator is the whole cohort
-    test("Writes one panel per type and a matrix with every sample, cna NA for CNV QC failures") {
+    test("Writes one panel per type and a matrix with every sample, NA for CNV QC failures and screening fusion drops") {
 
         when {
             params { outdir = "$outputDir" }
@@ -27,7 +27,8 @@ nextflow_process {
                 input[0] = file("${params.outdir}/gp/panel.tsv")
                 input[1] = file("${params.outdir}/gp/linking.txt")
                 input[2] = ['A2']
-                input[3] = 'test_study'
+                input[3] = ['A1']
+                input[4] = 'test_study'
                 """
             }
         }
@@ -36,7 +37,7 @@ nextflow_process {
             assert process.success
             assert path(process.out.matrix[0].toString()).readLines() == [
                 'SAMPLE_ID\tmutations\tcna\tstructural_variants',
-                'REAL_1\ttest_study_mutation\ttest_study_cna\ttest_study_sv',
+                'REAL_1\ttest_study_mutation\ttest_study_cna\tNA',
                 'REAL_2\ttest_study_mutation\tNA\ttest_study_sv',
             ]
             def meta = path(process.out.meta[0].toString()).readLines()
@@ -62,7 +63,8 @@ nextflow_process {
                 input[0] = file("${params.outdir}/gp/panel.tsv")
                 input[1] = file("${params.outdir}/gp/linking.txt")
                 input[2] = []
-                input[3] = 'test_study'
+                input[3] = []
+                input[4] = 'test_study'
                 """
             }
         }
@@ -85,7 +87,8 @@ nextflow_process {
                 input[0] = file("${params.outdir}/gp/panel.tsv")
                 input[1] = file("${params.outdir}/gp/linking.txt")
                 input[2] = []
-                input[3] = 'test_study'
+                input[3] = []
+                input[4] = 'test_study'
                 """
             }
         }
@@ -108,7 +111,8 @@ nextflow_process {
                 input[0] = file("${params.outdir}/gp/panel.tsv")
                 input[1] = file("${params.outdir}/gp/linking.txt")
                 input[2] = []
-                input[3] = 'test_study'
+                input[3] = []
+                input[4] = 'test_study'
                 """
             }
         }

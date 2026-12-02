@@ -31,6 +31,7 @@ import sys
 import pandas as pd
 
 from cbio_sv import NCBI_BUILD, sv_length, strip_chr, write_rows
+from sample_ids import sample_keys
 
 BREAKPOINT = re.compile(r"^(?:chr)?([0-9XYMT]+):(\d+)", re.IGNORECASE)
 ENSEMBL_ID = re.compile(r"^ENS[A-Z]*G\d+", re.IGNORECASE)
@@ -72,14 +73,6 @@ def clean(value):
 
 def region_number(value):
     return clean(value) if clean(value).isdigit() else ""
-
-
-def sample_keys(sample_id, folder):
-    """Uppercased names a row's Sample may carry: sample_id, folder, folder without its digits_ prefix."""
-    keys = [sample_id]
-    if folder:
-        keys += [folder, re.sub(r"^\d+_", "", folder)]
-    return {k.strip().upper() for k in keys if k and k.strip()}
 
 
 def genes(row):

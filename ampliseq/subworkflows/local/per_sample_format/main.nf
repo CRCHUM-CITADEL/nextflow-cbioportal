@@ -12,10 +12,11 @@ workflow PER_SAMPLE_FORMAT {
 
     take:
     ch_tsv       // channel: tuple(meta, tsv)
-    ch_vcf_input // channel: tuple(meta, sample_folder)
+    ch_vcf_input // channel: tuple(meta, sample_folder, vcf); vcf = phased Pisces VCF or []
 
     main:
-    ch_sv_input = ch_tsv.join(ch_vcf_input)  // → tuple(meta, tsv, sample_folder)
+    ch_folder   = ch_vcf_input.map { meta, folder, vcf -> tuple(meta, folder) }
+    ch_sv_input = ch_tsv.join(ch_folder)  // → tuple(meta, tsv, sample_folder)
     def fusion_metrics = params.fusion_metrics ? file(params.fusion_metrics, checkIfExists: true) : []
     // Gene panel also filters the published per-sample files (MERGE_DEANON re-filters cached ones)
     def gene_panel = params.gene_panel && params.gene_panel.toString() != 'null' ? file(params.gene_panel, checkIfExists: true) : []
@@ -27,7 +28,7 @@ workflow PER_SAMPLE_FORMAT {
     // -------------------------------------------------------------------------
     // Segmentation: CNV VCF → .seg
     // -------------------------------------------------------------------------
-    VCF_TO_SEG(ch_vcf_input)
+    VCF_TO_SEG(ch_folder)
     ch_seg = VCF_TO_SEG.out
 
     // -------------------------------------------------------------------------
@@ -38,7 +39,7 @@ workflow PER_SAMPLE_FORMAT {
     }
     // Nextflow 26 passes CLI values as strings (--skip_mafsmith false → "false", which is truthy)
     if (params.skip_mafsmith.toString().toBoolean()) {
-        STUB_MAF(ch_vcf_input)
+        STUB_MAF(ch_folder)
         ch_maf = STUB_MAF.out
     } else {
         if (!params.mafsmith_container) {
@@ -48,10 +49,10 @@ workflow PER_SAMPLE_FORMAT {
         def mafsmith_data = params.mafsmith_data?.toString()?.trim()
         ch_bundle = mafsmith_data && mafsmith_data != 'null'
             ? Channel.value(file(mafsmith_data, checkIfExists: true))
-            : DOWNLOAD_MAFSMITH(ch_vcf_input.first().map { true }).data_dir
+            : DOWNLOAD_MAFSMITH(ch_folder.first().map { true }).data_dir
         // Complete the bundle once (FASTA index, decompressed GFF) before the parallel MAFSMITH
         // tasks share it; gated on there being new samples so empty incremental runs skip it.
-        PREPARE_MAFSMITH(ch_vcf_input.first().combine(ch_bundle).map { it[-1] })
+        PREPARE_MAFSMITH(ch_folder.first().combine(ch_bundle).map { it[-1] })
         ch_mafsmith_data = PREPARE_MAFSMITH.out.data_dir.first()
         // Preferred transcripts; unset, empty or "null" = mafsmith's own choice (longest cDNA)
         def custom_enst = params.mafsmith_custom_enst?.toString()?.trim()

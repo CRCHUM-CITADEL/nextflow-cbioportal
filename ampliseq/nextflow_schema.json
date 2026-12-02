@@ -200,6 +200,22 @@
             "default": true,
             "description": "Count only PASS records of the Pisces VCF in the CNV depth QC."
         },
+        "screening_file": {
+            "type": "string",
+            "format": "file-path",
+            "exists": true,
+            "description": "Combined sample QC CSV (';'-separated: sample_id, exclude_reasons, rna_inconclusive). Samples with a reason in screening_exclude_reasons are left out of the study; samples with a reason in screening_drop_fusion_reasons lose their fusions and are not profiled for SV; rna_inconclusive = yes adds RNA_QUALITY = Bad. Unset = no screening."
+        },
+        "screening_exclude_reasons": {
+            "type": "string",
+            "default": "repeat,low_target_coverage,QC_metrics_missing,QC_metrics_not_found,bad_rna",
+            "description": "Comma-separated screening reasons that exclude a sample from the study."
+        },
+        "screening_drop_fusion_reasons": {
+            "type": "string",
+            "default": "No_supporting_reads_info,No_supporting_reads_for_fusion",
+            "description": "Comma-separated screening reasons that drop a sample's fusions (sample left out of cases_sv.txt)."
+        },
         "include_seg": {
             "type": "boolean",
             "default": false,

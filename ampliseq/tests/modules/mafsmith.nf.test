@@ -16,7 +16,8 @@ nextflow_process {
                 """
                 input[0] = Channel.of([
                     [group: 'G', subject_id: 'S1', sample_id: 'SAMPLE_CHR'],
-                    file('${projectDir}/tests/modules/fixtures/SAMPLE_CHR')
+                    file('${projectDir}/tests/modules/fixtures/SAMPLE_CHR'),
+                    []
                 ])
                 input[1] = file('${projectDir}/assets/samples')
                 input[2] = []
@@ -55,7 +56,8 @@ nextflow_process {
                 file('${projectDir}/tests/modules/fixtures/mafsmith_bundle_nochr').copyTo(bundle)
                 input[0] = Channel.of([
                     [group: 'G', subject_id: 'S1', sample_id: 'SAMPLE_TOY'],
-                    file('${projectDir}/tests/modules/fixtures/SAMPLE_TOY')
+                    file('${projectDir}/tests/modules/fixtures/SAMPLE_TOY'),
+                    []
                 ])
                 input[1] = bundle
                 input[2] = []
@@ -92,7 +94,8 @@ nextflow_process {
                 file('${projectDir}/tests/modules/fixtures/mafsmith_bundle_nochr').copyTo(bundle)
                 input[0] = Channel.of([
                     [group: 'G', subject_id: 'S1', sample_id: 'SAMPLE_NIRVANA'],
-                    file('${projectDir}/tests/modules/fixtures/SAMPLE_NIRVANA')
+                    file('${projectDir}/tests/modules/fixtures/SAMPLE_NIRVANA'),
+                    []
                 ])
                 input[1] = bundle
                 input[2] = []
@@ -129,6 +132,49 @@ nextflow_process {
         }
     }
 
+    // WhatsHap-phased VCF given explicitly: it replaces the folder's Pisces VCF (2 records) and its
+    // GT/PS give Phasing.*: 1500 and 1503 on one haplotype, 1600 on the other, all in PS 1500.
+    test("Phased VCF: replaces the folder's VCF and adds CIS/TRANS phasing columns") {
+
+        when {
+            process {
+                """
+                def bundle = file('${outputDir}/bundle_phased')
+                file('${projectDir}/tests/modules/fixtures/mafsmith_bundle_nochr').copyTo(bundle)
+                input[0] = Channel.of([
+                    [group: 'G', subject_id: 'S1', sample_id: 'SAMPLE_TOY'],
+                    file('${projectDir}/tests/modules/fixtures/SAMPLE_TOY'),
+                    file('${projectDir}/tests/modules/fixtures/phased/SAMPLE_TOY.pisces.phased.vcf')
+                ])
+                input[1] = bundle
+                input[2] = []
+                """
+            }
+        }
+
+        then {
+            assert process.success
+
+            def lines = path(process.out[0][0][1].toString()).readLines()
+            def header = lines[0].split('\t', -1) as List
+            def rows = lines.drop(1).collect { it.split('\t', -1) }
+            def col = { String n -> assert header.indexOf(n) >= 0 : "no ${n} column"; header.indexOf(n) }
+            def at = { String pos -> def r = rows.find { it[col('Start_Position')] == pos }; assert r : "no MAF row at ${pos}"; r }
+            def phasing = { String pos -> ['Phasing.Status', 'Phasing.Set', 'Phasing.Cis_Partners', 'Phasing.Trans_Partners'].collect { at(pos)[col(it)] } }
+
+            assert rows.size() == 5 : "the phased VCF must be used, not the folder's 2-record Pisces VCF"
+            assert rows.every { it[col('Hugo_Symbol')] == 'TESTG' }
+            def p1503 = "TESTG ${at('1503')[col('HGVSp_Short')]}"
+            def p1500 = "TESTG ${at('1500')[col('HGVSp_Short')]}"
+            def p1600 = "TESTG ${at('1600')[col('HGVSp_Short')]}"
+            assert phasing('1500') == ['CIS', '1500', p1503, p1600]
+            assert phasing('1503') == ['CIS', '1500', p1500, p1600]
+            assert phasing('1600') == ['TRANS', '1500', 'NA', "${p1500};${p1503}"]
+            assert phasing('1700') == ['NA', 'NA', 'NA', 'NA'] : "alone in its phase set"
+            assert phasing('1800') == ['NA', 'NA', 'NA', 'NA'] : "unphased 0/1"
+        }
+    }
+
     // Without --skip-annotation an empty bundle (e.g. a stub-run leftover in assets/mafsmith) must fail
     // rs113488022 (BRAF V600E) on the real GRCh37.87 BRAF models (fixture: chr7 shifted by -140418000).
     // GRCh37.87 has no canonical tags, so without a list mafsmith takes the longest cDNA, the partial
@@ -142,7 +188,8 @@ nextflow_process {
                 file('${projectDir}/tests/modules/fixtures/mafsmith_bundle_braf').copyTo(bundle)
                 input[0] = Channel.of([
                     [group: 'G', subject_id: 'S1', sample_id: 'SAMPLE_BRAF'],
-                    file('${projectDir}/tests/modules/fixtures/SAMPLE_BRAF')
+                    file('${projectDir}/tests/modules/fixtures/SAMPLE_BRAF'),
+                    []
                 ])
                 input[1] = bundle
                 input[2] = file('${projectDir}/assets/grch37_mskcc_canonical_transcripts.txt.gz')
@@ -171,7 +218,8 @@ nextflow_process {
                 file('${projectDir}/tests/modules/fixtures/mafsmith_bundle_braf').copyTo(bundle)
                 input[0] = Channel.of([
                     [group: 'G', subject_id: 'S1', sample_id: 'SAMPLE_BRAF'],
-                    file('${projectDir}/tests/modules/fixtures/SAMPLE_BRAF')
+                    file('${projectDir}/tests/modules/fixtures/SAMPLE_BRAF'),
+                    []
                 ])
                 input[1] = bundle
                 input[2] = []
@@ -196,7 +244,8 @@ nextflow_process {
                 """
                 input[0] = Channel.of([
                     [group: 'G', subject_id: 'S1', sample_id: 'SAMPLE_CHR'],
-                    file('${projectDir}/tests/modules/fixtures/SAMPLE_CHR')
+                    file('${projectDir}/tests/modules/fixtures/SAMPLE_CHR'),
+                    []
                 ])
                 input[1] = file('${projectDir}/assets/samples')
                 input[2] = []

@@ -4,6 +4,7 @@ process WRITE_META {
 
     input:
     val(study_id)
+    val(has_phasing) // merged MAF has Phasing.* columns (phased VCFs)
 
     output:
     path("meta_*.txt")
@@ -12,6 +13,7 @@ process WRITE_META {
     def no_seg = params.include_seg.toString().toBoolean() ? '' : '--no-seg'
     // Namespaces make cBioPortal show ANNOTATE_GNOMAD's gnomAD.* and ClinVar.* columns
     def mut_ns = params.filter_gnomad_af.toString().toBoolean() ? ['gnomAD', 'ClinVar'] : []
+    if (has_phasing) { mut_ns += 'Phasing' }
     // FusionMetrics.ZR_score only has values with a fusion-metrics TSV
     def sv_ns = params.fusion_metrics ? ['FusionMetrics'] : []
     def cna_ns = []

@@ -15,19 +15,23 @@ Requires Nextflow >= 26.04.4 and Apptainer.
 A helper script can automatically generate the samplesheet from a directory of sample folders:
 
 ```bash
-python3 bin/generate_samplesheet.py /path/to/sample_data -o samplesheet.csv
+python3 bin/generate_samplesheet.py /path/to/sample_data -o samplesheet.csv [--phased-vcf-dir /path/to/whatshap_vcfs]
 ```
 
 The input directory can contain either cohort subdirectories (each with per-sample folders) or sample folders directly. Each sample folder must contain `*-basespace-pisces.final.vcf.gz` and `analysis_*_export.tsv`. The cohort subdirectory name becomes the `group` column, the `sample_id` is extracted from the VCF filename prefix (before `-basespace-`), and the `subject_id` is derived from the sample*id (part before the first `*`). Samples missing required files are skipped with warnings.
+
+`--phased-vcf-dir` points at a folder of WhatsHap-phased Pisces VCFs, one per sample, named `<name>.pisces.phased.vcf[.gz]` (e.g. `23HI004957-1-A05-3.pisces.phased.vcf`). Each sample gets its VCF in a `phased_vcf` column. `<name>` is matched, ignoring case, against the sample folder name without its leading `NNNN_`, then the whole folder name, then the `sample_id`. The script lists the samples without a phased VCF and the phased VCFs that matched no sample.
 
 #### Samplesheet format
 
 **Samplesheet** (`samplesheet.csv`):
 
 ```csv
-group,subject_id,sample_id,folder_location
-cohort_A,PATIENT_001,SAMPLE_001,path/to/samples/SAMPLE_001
+group,subject_id,sample_id,folder_location,phased_vcf
+cohort_A,PATIENT_001,SAMPLE_001,path/to/samples/SAMPLE_001,path/to/phased/SAMPLE_001.pisces.phased.vcf
 ```
+
+`phased_vcf` is optional (the column, or a cell, may be empty). When it is set, that VCF replaces the folder's Pisces VCF for mutations and the CNV depth QC, and mutations get phasing columns (see [Phasing](#phasing)).
 
 Each sample folder must contain:
 
@@ -87,7 +91,7 @@ nextflow run main.nf ... --filter_tsv_variants true
 
 | Data      | Kept in filter mode                                                                                              | Params (default)                                          |
 | --------- | ---------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| Mutations | Position overlaps a TSV row with `Depth` ≥ 250 and `VAF` > 0.03 (`chr` prefix ignored)                           | `--mutation_min_depth` (250), `--mutation_min_vaf` (0.03) |
+| Mutations | Position overlaps a TSV row with `Depth` ≥ 250 and `VAF` ≥ 0.03 (`chr` prefix ignored)                           | `--mutation_min_depth` (250), `--mutation_min_vaf` (0.03) |
 | CNAs      | Raw `Copy Number` ≥ 6, so all deletions are dropped                                                              | `--cna_min_copy_number` (6)                               |
 | Fusions   | Taken from the TSV, even when a `*-star-fusion.final.vcf` exists. `Supporting Reads` summed per gene pair ≥ 1000 | `--sv_min_supporting_reads` (1000)                        |
 
@@ -104,6 +108,28 @@ Optional filters on the merged data. They are off by default and, unlike filter 
 | CNV depth QC | A sample's CNV calls, unless ≥ 95% of its PASS Pisces variants have depth ≥ 250. The sample is left out of the CNA case lists; mutations and SVs are kept                                      | `--filter_cnv_depth` (false), `--cnv_min_depth` (250), `--cnv_min_depth_fraction` (0.95), `--cnv_depth_pass_only` (true)                                   |
 
 Values equal to a threshold are kept, and a missing gnomAD or VAF value never drops a mutation. The CNV depth QC writes `qc/cnv_depth_qc.tsv`.
+
+#### Screening file
+
+`--screening_file <file.csv>` applies the cohort sample-QC list (the combined CSV: `;`-separated, UTF-8 with or without BOM, columns `sample_id`, `exclude_reasons` (`|`-joined) and `rna_inconclusive`). The `status` column is ignored; what happens to a sample depends only on its reasons. A row's `sample_id` matches the sample folder name without its leading `NNNN_` (`23BM004967-1-A01-1`), the whole folder name or the samplesheet `sample_id`, ignoring case.
+
+| Screening entry                                                                                   | Effect                                                                                                                                 | Param (default)                   |
+| ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| Reason `repeat`, `low_target_coverage`, `QC_metrics_missing`, `QC_metrics_not_found` or `bad_rna` | Sample excluded: left out of every data file, the clinical files and the case lists                                                    | `--screening_exclude_reasons`     |
+| Reason `No_supporting_reads_info` or `No_supporting_reads_for_fusion`                             | The sample's fusions are dropped and it is left out of `cases_sv.txt` (`NA` for SV in the gene panel matrix): not profiled for fusions | `--screening_drop_fusion_reasons` |
+| `rna_inconclusive` = `yes`                                                                        | `RNA_QUALITY` = `Bad` in `data_clinical_sample.txt` (`NA` for the others)                                                              |                                   |
+
+Exclusion wins when a sample has both kinds of reasons. A reason in neither list gets a warning and is ignored. The decisions are written to `qc/screening.tsv`. Like the merged-data filters, screening applies to samples already in `--outdir`.
+
+#### Phasing
+
+With phased VCFs in the samplesheet, `data_mutations.txt` gets four columns, shown in cBioPortal's mutation table (`namespaces: Phasing` in `meta_mutations.txt`):
+
+- `Phasing.Status`: `CIS` when another mutation of the sample has its alt on the same haplotype of the same WhatsHap phase set, else `TRANS` when one has it on the other haplotype, else `NA` (unphased, homozygous, or alone in its phase set). CIS variants likely alter the same protein molecule; TRANS variants likely give separate altered proteins.
+- `Phasing.Set`: the phase set (`PS`).
+- `Phasing.Cis_Partners` / `Phasing.Trans_Partners`: the partner mutations (`GENE p.X123Y`, or `chr:pos ref>alt`), `;`-separated.
+
+Partners are the mutations in the sample's MAF before the merged-data filters, so a partner later dropped (e.g. by gnomAD) is still listed. Samples already in `--outdir` are not re-phased: delete `{outdir}/samples/<id>/<id>_mutations.txt` to phase them.
 
 #### Gene panel
 

@@ -1,0 +1,12 @@
+##fileformat=VCFv4.2
+##contig=<ID=chr1,length=3000>
+##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+##FORMAT=<ID=AD,Number=R,Type=Integer,Description="Allelic depths">
+##FORMAT=<ID=DP,Number=1,Type=Integer,Description="Depth">
+##FORMAT=<ID=PS,Number=1,Type=Integer,Description="Phase set identifier">
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	SAMPLE_TOY
+chr1	1500	.	C	A	100	PASS	.	GT:AD:DP:PS	0|1:70,30:100:1500
+chr1	1503	.	G	A	100	PASS	.	GT:AD:DP:PS	0|1:70,30:100:1500
+chr1	1600	.	T	C	100	PASS	.	GT:AD:DP:PS	1|0:60,40:100:1500
+chr1	1700	.	T	G	100	PASS	.	GT:AD:DP:PS	0|1:80,20:100:1700
+chr1	1800	.	C	T	100	PASS	.	GT:AD:DP	0/1:75,25:100

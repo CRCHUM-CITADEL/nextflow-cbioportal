@@ -32,7 +32,7 @@ nextflow run main.nf -profile apptainer \
 nextflow run main.nf ... -resume
 ```
 
-The `test` profile sets `skip_mafsmith=true` and uses stub MAFs from `assets/`, avoiding the need for the mafsmith reference bundle.
+The `test` profile sets `skip_mafsmith=true` and uses stub MAFs from `assets/`, avoiding the need for the mafsmith reference bundle. It also uses the new input formats: `assets/samplesheet.csv` has a `phased_vcf` column (SAMPLE_001 → `assets/phased/SAMPLE_001.pisces.phased.vcf`, SAMPLE_002 empty = Pisces fallback), and `screening_file` = `assets/screening_file.csv` (SAMPLE_002: fusions dropped + `RNA_QUALITY` Bad). Module tests that need no screening set `screening_file = null`.
 
 Nextflow: **26.04.4 minimum** (`nextflowVersion '!>=26.04.4'`); the ampliseq CI job overrides `NXF_VER` to 26.04.4 (the workflow-wide default is still 25.10.2 for the other pipelines). See **Nextflow 26 notes** below before touching params or `publishDir`.
 
@@ -44,6 +44,9 @@ The main DAG in `workflows/ampliseq-cbioportal.nf` orchestrates 3 subworkflows a
 
 ```
 ch_samplesheet
+  │
+  ├─ SCREEN_SAMPLES (module, screening_file) ── qc/screening.tsv → excluded samples removed from ch_samplesheet;
+  │                                               fusion-drop and bad-RNA ID lists
   │
   ├─ branch → existing (skip) / new_sample
   │
@@ -63,6 +66,7 @@ ch_samplesheet
   │    ├─ ANNOTATE_GNOMAD                    (filter_gnomad_af; Genome Nexus API)
   │    ├─ FILTER_MUTATIONS_AF                (filter_gnomad_af / filter_vaf)
   │    ├─ FILTER_CNV_SAMPLES_{CNA,SEG}       (filter_cnv_depth)
+  │    ├─ FILTER_SCREEN_SV                   (screening_file: fusion-drop samples; FILTER_CNV_SAMPLES alias)
   │    └─ DEANON_{MUTATIONS,SV,CNA,SEG}
   │
   ├─ STUDY_METADATA (subworkflow) ── clinical files + meta + case lists
@@ -75,7 +79,7 @@ ch_samplesheet
 
 **Key branching logic:** `params.skip_mafsmith` (formerly `skip_vcf2maf`; the old name now stops the run with an error) chooses between real VCF→MAF conversion (mafsmith + fastVEP, GRCh37, PASS records only) and stub MAFs. `params.filter_tsv_variants` (default false) turns on **filter mode**, which applies QC thresholds (all params, defaults shown) to three data types; with it off everything is kept:
 
-- **Mutations** → FILTER_MUTATIONS instead of PASSTHROUGH_MUTATIONS: keep a MAF row only if its `[Start_Position, End_Position]` overlaps (inclusive, `chr` ignored) a TSV row with numeric `Depth >= mutation_min_depth` (250) and `VAF > mutation_min_vaf` (0.03). Depth/VAF come from the TSV. CNV/fusion rows have `N/A` there, so they are never match regions: a fusion row can span tens of Mb. Alleles are not compared.
+- **Mutations** → FILTER_MUTATIONS instead of PASSTHROUGH_MUTATIONS: keep a MAF row only if its `[Start_Position, End_Position]` overlaps (inclusive, `chr` ignored) a TSV row with numeric `Depth >= mutation_min_depth` (250) and `VAF >= mutation_min_vaf` (0.03). Depth/VAF come from the TSV. CNV/fusion rows have `N/A` there, so they are never match regions: a fusion row can span tens of Mb. Alleles are not compared.
 - **CNA** → `format_cna.py --min-copy-number`: keep rows with raw `Copy Number >= cna_min_copy_number` (6, before the half-up rounding). `Confidence` is not used (the `cna_confidence` param was removed). Every deletion is dropped and every kept gene is Value 2.
 - **Fusions** → FORMAT_SV ignores any `*-star-fusion.final.vcf` and runs `format_tsv_to_sv.py --min-supporting-reads`: `Supporting Reads` summed per `(Genes, Breakend Genes)` pair (`N/A` = 0), and every row of a pair whose total is `>= sv_min_supporting_reads` (1000) is kept.
 - **Fusions with `fusion_metrics`** (see below) → `fusion_metrics_to_sv.py --min-junction-reads sv_min_supporting_reads [--min-zr-score sv_min_zr_score]`, per fusion row on `Junction Read Count` (no pair summing); a non-numeric value fails its filter. `sv_min_zr_score` defaults to `null` = no ZR filter.
@@ -94,6 +98,17 @@ FILTER_MUTATIONS runs `bin/filter_mutations.py` (it used to be an inline awk pro
 - **CNV depth QC** (`filter_cnv_depth`, `cnv_min_depth` 250, `cnv_min_depth_fraction` 0.95, `cnv_depth_pass_only` true): CNV_DEPTH_QC (`bin/cnv_depth_qc.py`) runs on **every** samplesheet sample (cheap: reads the Pisces VCF) and writes `qc/cnv_depth_qc.tsv`. A sample passes when at least that fraction of its (PASS) Pisces records have depth (FORMAT/DP, else INFO/DP) `>= cnv_min_depth`; no countable records = FAIL. FILTER_CNV_SAMPLES drops a failed sample's rows from `data_cna.txt` / `data_seg.txt` (sample column found by header name) and WRITE_CASE_LISTS leaves it out of `cases_cna.txt` and `cases_cnaseq.txt` only, so cBioPortal shows it as not profiled for CNA. Mutations and SVs are kept. The failed IDs travel as a `val` list (no file), `[]` when the filter is off.
 
 ---
+
+## Screening file and phasing
+
+**Screening file** (`screening_file`, null = off): the combined sample QC CSV (`;`, BOM ok; `sample_id`, `exclude_reasons` `|`-joined, `rna_inconclusive`), built from the four OneDrive QC lists (repeats, missing data, target coverage, RNA aligned reads). `SCREEN_SAMPLES` (`bin/screen_samples.py`) matches each samplesheet row on `sample_id` / folder name / folder name without `^\d+_` (`bin/sample_ids.py`, shared with `fusion_metrics_to_sv.py` and `generate_samplesheet.py`) and writes `qc/screening.tsv` (`action` = exclude > drop_fusions > keep, `rna_bad`). **The `status` column is ignored** (Justin's rules, 2026-12-02): it says EXCLUDE for `No_supporting_reads_info`, which must only drop fusions.
+
+- `screening_exclude_reasons` (`repeat,low_target_coverage,QC_metrics_missing,QC_metrics_not_found,bad_rna`): the sample is filtered out of `ch_samplesheet` right at the start (`ch_samplesheet_kept`), so it is in no data/clinical file or case list. Its cached `samples/<id>/` stays on disk, unmerged.
+- `screening_drop_fusion_reasons` (`No_supporting_reads_info,No_supporting_reads_for_fusion`): `FILTER_SCREEN_SV` drops its rows from the merged `data_sv.txt` (cached samples too), WRITE_CASE_LISTS leaves it out of `cases_sv.txt`, WRITE_GENE_PANELS gives it `structural_variants` = `NA` (`--sv-failed`).
+- `rna_inconclusive` = yes: `clinical_sample_format.py --rna-quality --rna-bad …` adds `RNA_QUALITY` (`Bad`/`NA`) to `data_clinical_sample.txt`; the column exists only with a screening file.
+- Reasons are case-insensitive; an unknown reason warns and is ignored. The three ID lists travel as `val` lists, `[]` when off (same pattern as CNV depth QC).
+
+**Phased VCFs** (optional samplesheet column `phased_vcf`, filled by `generate_samplesheet.py --phased-vcf-dir`; no pipeline param): WhatsHap-phased Pisces VCFs (`<name>.pisces.phased.vcf[.gz]`, `<name>` = folder name without `^\d+_`, else folder name, else sample_id). When set, the file **replaces** the folder's Pisces VCF in MAFSMITH and CNV_DEPTH_QC (both take `tuple(meta, folder, vcf)`, `vcf = []` = find the folder's Pisces VCF). MAFSMITH then runs `maf_add_vcf_annotations.py --phasing`: a record is phased when GT has `|`, its alt is on exactly one haplotype and FORMAT/PS is set; MAF rows sharing chromosome + PS are CIS (same haplotype) or TRANS. Columns `Phasing.Status` (CIS if any cis partner, else TRANS, else NA), `Phasing.Set`, `Phasing.Cis_Partners`, `Phasing.Trans_Partners` (`GENE HGVSp_Short`, else `chr:pos ref>alt`). WRITE_META declares `Phasing` only when the merged `data_mutations.txt` header has `Phasing.Status` (`ch_has_phasing`, read from MERGE_DEANON's output), so the validator never sees a namespace without its column. Fusing CIS juxtaposed variants into one MNV is **not** done (deferred by Justin, 2026-12-02).
 
 ## Input Files (per-sample folder)
 
@@ -197,6 +212,8 @@ Merge/deanon/clinical steps always re-run over all samples combined. Use the sam
 
 **Filter mode is applied per sample**, so switching `--filter_tsv_variants` or changing a threshold does not touch samples already in `--outdir`: use a fresh `--outdir` (or delete `samples/<id>/`) to re-filter them. The post-merge filters (gene panel, gnomAD + ClinVar exception, VAF, CNV depth QC), the Genome Nexus lookup and `include_seg` apply to cached samples too. `fusion_metrics` does **not**: delete `{outdir}/samples/*/*_sv.txt` to rebuild cached samples' fusions from it. The post-merge pass re-flags `info.on_panel` and re-applies `exclude_genes` on cached samples, but a gene that an older run _dropped_ (before 2026-11-25, off-panel rows were dropped per sample; or a gene since removed from `exclude_genes`) only comes back after deleting `samples/<id>/`.
 
+The screening file (exclusions, fusion drops, RNA tag) applies to cached samples too. Phasing does **not**: a sample cached before it had a `phased_vcf` keeps blank `Phasing.*` cells; delete `samples/<id>/<id>_mutations.txt` to phase it.
+
 ---
 
 ## Standalone Scripts
@@ -214,6 +231,9 @@ python3 /path/to/bin/filter_mutations_af.py <maf> --out <out> [--max-gnomad-af X
 python3 /path/to/bin/filter_gene_panel.py <data_file> --type mutation|cna|sv --out <out> [--panel <gene_panel.tsv>] [--exclude G1,G2]
 python3 /path/to/bin/write_gene_panels.py <gene_panel.tsv> <linking_file> <study_id> [--cnv-failed ID ...] [--exclude G1,G2]
 python3 /path/to/bin/cnv_depth_qc.py  <pisces.vcf[.gz]> <SAMPLE_ID> [--min-depth 250] [--min-fraction 0.95] [--pass-only]
+python3 /path/to/bin/screen_samples.py <screening.csv> <samplesheet.csv> [--exclude-reasons a,b] [--drop-fusion-reasons c,d] [--out screening.tsv]
+python3 /path/to/bin/maf_add_vcf_annotations.py <in.maf> <source.vcf[.gz]> <out.maf> [--phasing]
+python3 /path/to/bin/generate_samplesheet.py <input_dir> [-o samplesheet.csv] [--phased-vcf-dir DIR]
 python3 /path/to/bin/format_mutations.py data_mutations.txt <linking_file>
 python3 /path/to/bin/format_sv.py       data_sv.txt         <linking_file>
 python3 /path/to/bin/format_cna_deanon.py data_cna.txt      <linking_file>

@@ -1,0 +1,42 @@
+nextflow_process {
+
+    name "Test FILTER_LINKING"
+    script "modules/local/filter_linking/main.nf"
+    process "FILTER_LINKING"
+    tag "module"
+
+    // A subject with several runs keeps every run as its own sample, numbered by run order
+    // (version sort: _998 before _1234); a single-run subject keeps its plain ID
+    test("Several runs of one subject get _rep1, _rep2 in run order") {
+
+        when {
+            params { outdir = "$outputDir" }
+            process {
+                """
+                file("${params.outdir}/fl").mkdirs()
+                file("${params.outdir}/fl/pairs.txt").text =
+                    'SUBJ_A\\tsubj_a_1234\\n' +
+                    'SUBJ_B\\tsubj_b_7\\n' +
+                    'SUBJ_A\\tsubj_a_998\\n'
+                file("${params.outdir}/fl/linking.txt").text =
+                    'sample_id\\tdeanon_sample_id\\tdeanon_patient_id\\n' +
+                    'SUBJ_A\\tREAL_A_01\\tPAT_A\\n' +
+                    'SUBJ_B\\tREAL_B_01\\tPAT_B\\n' +
+                    'SUBJ_C\\tREAL_C_01\\tPAT_C\\n'
+                input[0] = file("${params.outdir}/fl/pairs.txt")
+                input[1] = file("${params.outdir}/fl/linking.txt")
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            assert path(process.out[0][0].toString()).readLines() == [
+                'sample_id\tdeanon_sample_id\tdeanon_patient_id',
+                'subj_a_998\tREAL_A_01_rep1\tPAT_A',
+                'subj_a_1234\tREAL_A_01_rep2\tPAT_A',
+                'subj_b_7\tREAL_B_01\tPAT_B',
+            ] : "SUBJ_C is not in the samplesheet"
+        }
+    }
+}

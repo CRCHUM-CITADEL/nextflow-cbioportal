@@ -32,7 +32,7 @@ nextflow run main.nf -profile apptainer \
 nextflow run main.nf ... -resume
 ```
 
-The `test` profile sets `skip_mafsmith=true` and uses stub MAFs from `assets/`, avoiding the need for the mafsmith reference bundle. It also uses the new input formats: `assets/samplesheet.csv` has a `phased_vcf` column (SAMPLE_001 → `assets/phased/SAMPLE_001.pisces.phased.vcf`, SAMPLE_002 empty = Pisces fallback), and `screening_file` = `assets/screening_file.csv` (SAMPLE_002: fusions dropped + `RNA_QUALITY` Bad). Module tests that need no screening set `screening_file = null`.
+The `test` profile sets `skip_mafsmith=true` and uses stub MAFs from `assets/`, avoiding the need for the mafsmith reference bundle. It also uses the new input formats: `assets/samplesheet.csv` has a `phased_vcf` column (SAMPLE_001 → `assets/phased/SAMPLE_001.pisces.phased.vcf`, others empty = Pisces fallback) and two runs of subject `1sample_001` (`SAMPLE_001`, `SAMPLE_001_RUN2` → `REAL_001_01_rep1`/`_rep2`), and `screening_file` = `assets/screening_file.csv` (SAMPLE_002: fusions dropped + `RNA_QUALITY` Bad). Module tests that need no screening set `screening_file = null`.
 
 Nextflow: **26.04.4 minimum** (`nextflowVersion '!>=26.04.4'`); the ampliseq CI job overrides `NXF_VER` to 26.04.4 (the workflow-wide default is still 25.10.2 for the other pipelines). See **Nextflow 26 notes** below before touching params or `publishDir`.
 
@@ -135,6 +135,8 @@ sample_id   deanon_sample_id   deanon_patient_id
 ```
 
 The `sample_id` column in the **sample file** must use deanonymized IDs (`deanon_sample_id`), not anonymized ones.
+
+**Several runs of one sample** (repeats): the linking file has one row per subject (accession), but the samplesheet can hold several runs of it (same `subject_id`, different `sample_id`). FILTER_LINKING keeps every run as its own cBioPortal sample under the same patient: one linking row per run, `deanon_sample_id` + `_rep1`, `_rep2`, … in run order (`sort -V` on `sample_id`, so `_998` before `_1234`); a subject with one run keeps its plain ID (Justin's choice, 2026-12-02). `clinical_sample_format.py` copies the sample file row of `<X>` for each `<X>_repN`. Runs the screening file excludes (`repeat`) are gone before this, so only the runs kept are numbered. It used to keep only the last run per subject, leaving the others as orphan samples with no clinical row.
 
 ---
 

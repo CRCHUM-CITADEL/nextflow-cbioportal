@@ -56,4 +56,36 @@ nextflow_process {
             assert lines[4] == 'PATIENT_ID\tSAMPLE_ID\tCANCER_TYPE\tCANCER_TYPE_DETAILED\tSAMPLE_TYPE\tPRIMARY_SITE\tMETASTATIC_SITE\tTUMOR_PURITY'
         }
     }
+
+    // Several runs of one sample: FILTER_LINKING names them <X>_rep1, _rep2; each gets <X>'s row
+    test("Each _repN sample gets a copy of its sample's clinical row") {
+
+        when {
+            params {
+                outdir         = "$outputDir"
+                screening_file = null
+            }
+            process {
+                """
+                file("${params.outdir}/cs").mkdirs()
+                file("${params.outdir}/cs/linking.txt").text =
+                    'sample_id\\tdeanon_sample_id\\tdeanon_patient_id\\n' +
+                    '1sample_001_01\\tREAL_001_01_rep1\\tREAL_001\\n' +
+                    '1sample_001_02\\tREAL_001_01_rep2\\tREAL_001\\n' +
+                    '1sample_002_01\\tREAL_002_01\\tREAL_002\\n'
+                input[0] = file('${projectDir}/assets/sample_file.txt')
+                input[1] = file("${params.outdir}/cs/linking.txt")
+                input[2] = []
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            def rows = path(process.out[0][0].toString()).readLines().drop(5).collect { it.split('\t', -1) }
+            assert rows.collect { it[1] }.sort() == ['REAL_001_01_rep1', 'REAL_001_01_rep2', 'REAL_002_01']
+            def rep = rows.findAll { it[1].startsWith('REAL_001_01_rep') }
+            assert rep.every { it[0] == 'REAL_001' && it[2] == 'Non-Small Cell Lung Cancer' }
+        }
+    }
 }

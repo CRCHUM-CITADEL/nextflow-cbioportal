@@ -46,7 +46,7 @@ sample_id	deanon_sample_id	deanon_patient_id
 SAMPLE_001	PATIENT_001	PATIENT_001
 ```
 
-One patient may have multiple rows (one per sample). `deanon_patient_id` is used to filter `data_clinical_patient.txt` to only patients whose samples are in the samplesheet.
+One patient may have multiple rows (one per sample). When the samplesheet holds several runs of one linking-file sample (same `subject_id`, e.g. repeats kept by the screening file), each run becomes its own sample of that patient, named `<deanon_sample_id>_rep1`, `_rep2`, … in run order, with a copy of the sample's clinical row; a sample with one run keeps its plain ID. `deanon_patient_id` is used to filter `data_clinical_patient.txt` to only patients whose samples are in the samplesheet.
 
 **Patient file** (tab-separated): `patient_id`, `moh_id`, `age`, `sex`, `os_status`, `os_months`, `smoking_history`. `moh_id` is carried through to the `MOH_ID` column of `data_clinical_patient.txt`.
 

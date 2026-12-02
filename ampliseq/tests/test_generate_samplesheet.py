@@ -66,20 +66,43 @@ def test_no_phased_column_without_the_flag(tmp_path):
     assert list(rows[0]) == ["group", "subject_id", "sample_id", "folder_location"]
 
 
-def test_sample_folders_next_to_an_excluded_folder(tmp_path):
-    # Real layout: Cohort_x/ holds the sample folders and an excluded/ folder side by side
+def test_cohort_folder_layout_only_top_level_sample_folders(tmp_path):
+    # Real layout of Cohort_sep_2023_dec_2024: numbered sample folders next to Excluded/,
+    # Fused_variants_part1/ (which may hold sample-like folders) and loose xlsx/csv/txt files
     root = tmp_path / "root"
-    make_sample(root, "1000_23BM1-1-A01-1", "23bm1_1000")
-    make_sample(root, "1001_23BM2-1-A01-1", "23bm2_1001")
-    make_sample(root / "excluded", "1002_23BM3-1-A01-1", "23bm3_1002")
+    make_sample(root, "998_23BM004941-1-A01-2", "23bm004941_998")
+    make_sample(root, "99_23BG000039-1-A01-19", "23bg000039_99")
+    make_sample(root / "Excluded", "1002_23BM3-1-A01-1", "23bm3_1002")
+    make_sample(root / "Fused_variants_part1", "1003_23BM4-1-A01-1", "23bm4_1003")
+    for name in ("combined_sample_qc.csv", "Linking_file_cohort.txt", "Ampliseq_focus_patients_screening.xlsx"):
+        (root / name).touch()
     rows, res = run(tmp_path)
-    assert [(r["group"], r["sample_id"]) for r in rows] == [("root", "23bm1_1000"), ("root", "23bm2_1001")]
-    assert "Skipping folder: excluded" in res.stdout
+    assert [(r["group"], r["sample_id"]) for r in rows] == [("root", "23bm004941_998"), ("root", "23bg000039_99")]
+    assert "Ignored folders (not sample folders): Excluded, Fused_variants_part1" in res.stdout
 
 
-def test_cohort_folders_and_direct_sample_folders_both_kept(tmp_path):
+def test_incomplete_sample_folder_reported_and_plain_vcf_accepted(tmp_path):
     root = tmp_path / "root"
     make_sample(root, "1000_23BM1-1-A01-1", "23bm1_1000")
+    plain = root / "1001_23BM2-1-A01-1"           # uncompressed Pisces VCF, as the pipeline accepts
+    plain.mkdir()
+    (plain / "23bm2_1001-basespace-pisces.final.vcf").touch()
+    (plain / "analysis_1_export.tsv").touch()
+    no_vcf = root / "1002_23BM3-1-A01-1"           # export TSV only
+    no_vcf.mkdir()
+    (no_vcf / "analysis_2_export.tsv").touch()
+    rows, res = run(tmp_path)
+    assert [r["sample_id"] for r in rows] == ["23bm1_1000", "23bm2_1001"]
+    assert "root/1002_23BM3-1-A01-1: missing *-basespace-pisces.final.vcf[.gz]" in res.stderr
+    assert "no sample directories" not in res.stderr
+
+
+def test_root_of_cohorts_skips_excluded_and_non_sample_folders(tmp_path):
+    root = tmp_path / "root"
+    make_sample(root / "Cohort_A", "1000_23BM1-1-A01-1", "23bm1_1000")
     make_sample(root / "Cohort_B", "1001_23BM2-1-A01-1", "23bm2_1001")
-    rows, _ = run(tmp_path)
-    assert sorted((r["group"], r["sample_id"]) for r in rows) == [("Cohort_B", "23bm2_1001"), ("root", "23bm1_1000")]
+    make_sample(root / "excluded", "1002_23BM3-1-A01-1", "23bm3_1002")
+    (root / "reports").mkdir()
+    rows, res = run(tmp_path)
+    assert [(r["group"], r["sample_id"]) for r in rows] == [("Cohort_A", "23bm1_1000"), ("Cohort_B", "23bm2_1001")]
+    assert "Ignored folders (not sample folders): excluded, reports" in res.stdout

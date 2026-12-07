@@ -13,7 +13,8 @@ PHASING = ["Phasing.Status", "Phasing.Set", "Phasing.Cis_Partners", "Phasing.Tra
 def run(tmp_path, vcf_records, maf_rows, phasing=True):
     vcf = tmp_path / "in.vcf"
     vcf.write_text("##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS\n"
-                   + "".join(f"{c}\t{p}\t.\t{r}\t{a}\t50\tPASS\t.\t{fmt}\t{val}\n" for c, p, r, a, fmt, val in vcf_records))
+                   + "".join(f"{c}\t{p}\t.\t{r}\t{a}\t50\tPASS\t{info[0] if info else '.'}\t{fmt}\t{val}\n"
+                           for c, p, r, a, fmt, val, *info in vcf_records))
     maf = tmp_path / "in.maf"
     maf.write_text("\t".join(MAF_COLS) + "\n" + "".join("\t".join(r) + "\n" for r in maf_rows))
     out = tmp_path / "out.maf"
@@ -74,3 +75,16 @@ def test_multiallelic_alts_on_opposite_haplotypes(tmp_path):
 def test_no_phasing_columns_without_the_flag(tmp_path):
     rows = run(tmp_path, [("1", 100, "A", "T", "GT:PS", "0|1:100")], [("G", "1", "100", "A", "T", "p.A1V")], phasing=False)
     assert "Phasing.Status" not in rows[0]
+
+
+def test_fused_from_lists_the_parts_of_a_same_codon_fusion(tmp_path):
+    rows = run(tmp_path, [
+        ("chr1", 1001, "CG", "TA", "GT:PS", "0|1:100", "DP=50;FUSED_FROM=chr1:1001:C>T,chr1:1002:G>A"),
+        ("chr1", 1100, "T", "C", "GT:PS", "1|0:100"),
+    ], [
+        ("G", "chr1", "1001", "CG", "TA", "p.R2*"),
+        ("G", "chr1", "1100", "T", "C", "p.L35P"),
+    ])
+    assert rows[0]["Phasing.Fused_From"] == "chr1:1001 C>T;chr1:1002 G>A"
+    assert phasing(rows[0]) == ["TRANS", "100", "NA", "G p.L35P"]
+    assert rows[1]["Phasing.Fused_From"] == "NA"

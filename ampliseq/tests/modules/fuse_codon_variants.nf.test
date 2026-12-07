@@ -1,0 +1,71 @@
+nextflow_process {
+
+    name "Test FUSE_CODON_VARIANTS"
+    script "modules/local/fuse_codon_variants/main.nf"
+    process "FUSE_CODON_VARIANTS"
+    tag "module"
+    tag "mutations"
+
+    // Fixture (toy TESTG, CDS from 1102 on +): fused 1502 GG>TA is c.401_402, codon 134 only → kept, its
+    // phased parts 1502/1503 dropped; fused 1599 GT>AC is c.498_499, codons 166/167 → split back.
+    test("Keeps a same-codon fusion and splits a cross-codon one") {
+
+        when {
+            params { outdir = "$outputDir" }
+            process {
+                """
+                input[0] = Channel.of([
+                    [group: 'G', subject_id: 'S1', sample_id: 'SAMPLE_TOY'],
+                    file('${projectDir}/tests/modules/fixtures/SAMPLE_TOY'),
+                    file('${projectDir}/tests/modules/fixtures/fused/SAMPLE_TOY.pisces.phased.vcf'),
+                    file('${projectDir}/tests/modules/fixtures/fused/SAMPLE_TOY.pisces.phased.snpeff.fused.vcf')
+                ])
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            def (meta, folder, vcf) = process.out.vcf[0]
+            assert meta.sample_id == 'SAMPLE_TOY'
+            def records = path(vcf.toString()).readLines().findAll { !it.startsWith('#') }.collect { it.split('\t') }
+            assert records.collect { "${it[1]} ${it[3]}>${it[4]}".toString() } ==
+                ['1500 C>A', '1502 GG>TA', '1599 G>A', '1600 T>C', '1700 T>G', '1800 C>T']
+            assert records[1][7] == 'DP=100;FUSED_FROM=chr1:1502:G>T,chr1:1503:G>A' : "ANN dropped, parts listed"
+            // the MAFSMITH test reads this output as a committed fixture: keep them identical
+            assert path(vcf.toString()).text == path("${projectDir}/tests/modules/fixtures/fused/SAMPLE_TOY.codon_fused.vcf").text
+
+            def report = path(process.out.report[0].toString()).readLines()*.split('\t')
+            assert report.drop(1).collect { [it[1], it[4], it[5]] } == [
+                ['1502', 'kept', 'ENST00000000001:c.401_402=134'],
+                ['1599', 'split', 'ENST00000000001:c.498_499=166/167'],
+            ]
+            assert path("${params.outdir}/samples/SAMPLE_TOY/SAMPLE_TOY_codon_fusion.tsv").exists()
+        }
+    }
+
+    test("Stub copies the phased VCF") {
+
+        options "-stub"
+
+        when {
+            params { outdir = "$outputDir" }
+            process {
+                """
+                input[0] = Channel.of([
+                    [group: 'G', subject_id: 'S1', sample_id: 'SAMPLE_TOY'],
+                    file('${projectDir}/tests/modules/fixtures/SAMPLE_TOY'),
+                    file('${projectDir}/tests/modules/fixtures/fused/SAMPLE_TOY.pisces.phased.vcf'),
+                    file('${projectDir}/tests/modules/fixtures/fused/SAMPLE_TOY.pisces.phased.snpeff.fused.vcf')
+                ])
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            assert path(process.out.vcf[0][2].toString()).text ==
+                path("${projectDir}/tests/modules/fixtures/fused/SAMPLE_TOY.pisces.phased.vcf").text
+        }
+    }
+}

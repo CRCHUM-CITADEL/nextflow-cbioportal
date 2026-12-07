@@ -1,4 +1,4 @@
-"""Tests for bin/generate_samplesheet.py (--phased-vcf-dir)."""
+"""Tests for bin/generate_samplesheet.py (--phased-vcf-dir, --fused-vcf-dir)."""
 
 import csv
 import subprocess
@@ -106,3 +106,29 @@ def test_root_of_cohorts_skips_excluded_and_non_sample_folders(tmp_path):
     rows, res = run(tmp_path)
     assert [(r["group"], r["sample_id"]) for r in rows] == [("Cohort_A", "23bm1_1000"), ("Cohort_B", "23bm2_1001")]
     assert "Ignored folders (not sample folders): excluded, reports" in res.stdout
+
+
+def test_fused_vcf_column_matched_like_phased_vcf(tmp_path):
+    cohort = tmp_path / "root" / "C1"
+    make_sample(cohort, "1000_23BM1-1-A01-1", "23bm1_1000")
+    make_sample(cohort, "1001_23BM2-1-A01-1", "23bm2_1001")
+    make_sample(cohort, "1002_23BM3-1-A01-1", "23bm3_1002")
+    vcfs = tmp_path / "vcfs"  # one folder may hold both kinds: the phased pattern ignores fused names
+    vcfs.mkdir()
+    (vcfs / "23BM1-1-A01-1.pisces.phased.vcf").touch()
+    (vcfs / "23BM1-1-A01-1.pisces.phased.snpeff.fused.vcf").touch()
+    (vcfs / "23BM2-1-A01-1.pisces.phased.snpeff.fused.vcf.gz").touch()  # no phased VCF
+    (vcfs / "ORPHAN.pisces.phased.snpeff.fused.vcf").touch()
+
+    rows, res = run(tmp_path, "--phased-vcf-dir", str(vcfs), "--fused-vcf-dir", str(vcfs))
+    got = {r["sample_id"]: (Path(r["phased_vcf"]).name if r["phased_vcf"] else "",
+                            Path(r["fused_vcf"]).name if r["fused_vcf"] else "") for r in rows}
+    assert got == {
+        "23bm1_1000": ("23BM1-1-A01-1.pisces.phased.vcf", "23BM1-1-A01-1.pisces.phased.snpeff.fused.vcf"),
+        "23bm2_1001": ("", "23BM2-1-A01-1.pisces.phased.snpeff.fused.vcf.gz"),
+        "23bm3_1002": ("", ""),
+    }
+    assert "Fused VCFs: 2/3 sample(s) matched" in res.stdout
+    assert "no fused VCF for: 1002_23BM3-1-A01-1" in res.stderr
+    assert "fused VCF(s) matching no sample: ORPHAN.pisces.phased.snpeff.fused.vcf" in res.stderr
+    assert "fused VCF without a phased VCF (the pipeline stops on these rows): 1001_23BM2-1-A01-1" in res.stderr

@@ -37,6 +37,13 @@
                 "exists": true,
                 "pattern": "^\\S+\\.vcf(\\.gz)?$",
                 "description": "Optional WhatsHap-phased Pisces VCF (<name>.pisces.phased.vcf[.gz]); replaces the folder's Pisces VCF and adds Phasing.* columns. Filled by generate_samplesheet.py --phased-vcf-dir"
+            },
+            "fused_vcf": {
+                "type": "string",
+                "format": "file-path",
+                "exists": true,
+                "pattern": "^\\S+\\.vcf(\\.gz)?$",
+                "description": "Optional SnpEff-annotated fused VCF (<name>.pisces.phased.snpeff.fused.vcf[.gz]); needs phased_vcf. Fused variants within one codon replace their phased parts. Filled by generate_samplesheet.py --fused-vcf-dir"
             }
         },
         "required": ["group", "subject_id", "sample_id", "folder_location"]

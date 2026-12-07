@@ -32,7 +32,7 @@ nextflow run main.nf -profile apptainer \
 nextflow run main.nf ... -resume
 ```
 
-The `test` profile sets `skip_mafsmith=true` and uses stub MAFs from `assets/`, avoiding the need for the mafsmith reference bundle. It also uses the new input formats: `assets/samplesheet.csv` has a `phased_vcf` column (SAMPLE_001 → `assets/phased/SAMPLE_001.pisces.phased.vcf`, others empty = Pisces fallback) two runs of subject `1sample_001` (`SAMPLE_001`, `SAMPLE_001_RUN2` → `REAL_001_01_rep1`/`_rep2`) and `1sample_099_01`, whose subject is not in the linking file (dropped, listed in `qc/unlinked_samples.tsv`), and `screening_file` = `assets/screening_file.csv` (SAMPLE_002: fusions dropped + `RNA_QUALITY` Bad). Module tests that need no screening set `screening_file = null`.
+The `test` profile sets `skip_mafsmith=true` and uses stub MAFs from `assets/`, avoiding the need for the mafsmith reference bundle. It also uses the new input formats: `assets/samplesheet.csv` has `phased_vcf` and `fused_vcf` columns (SAMPLE_001 → `assets/phased/SAMPLE_001.pisces.phased.vcf` + `assets/fused/…snpeff.fused.vcf`, unused there since mafsmith is skipped; others empty = Pisces fallback) two runs of subject `1sample_001` (`SAMPLE_001`, `SAMPLE_001_RUN2` → `REAL_001_01_rep1`/`_rep2`) and `1sample_099_01`, whose subject is not in the linking file (dropped, listed in `qc/unlinked_samples.tsv`), and `screening_file` = `assets/screening_file.csv` (SAMPLE_002: fusions dropped + `RNA_QUALITY` Bad). Module tests that need no screening set `screening_file = null`.
 
 Nextflow: **26.04.4 minimum** (`nextflowVersion '!>=26.04.4'`); the ampliseq CI job overrides `NXF_VER` to 26.04.4 (the workflow-wide default is still 25.10.2 for the other pipelines). See **Nextflow 26 notes** below before touching params or `publishDir`.
 
@@ -53,7 +53,7 @@ ch_samplesheet
   ├─ PER_SAMPLE_FORMAT (subworkflow) ── new samples only
   │    ├─ FORMAT_SV         (TSV → _sv.txt)
   │    ├─ FORMAT_CNA        (TSV → _cna.txt)
-  │    └─ MAFSMITH (+ DOWNLOAD_MAFSMITH → PREPARE_MAFSMITH) or STUB_MAF → FILTER_MUTATIONS or PASSTHROUGH_MUTATIONS → _mutations.txt
+  │    └─ [FUSE_CODON_VARIANTS, fused_vcf rows] → MAFSMITH (+ DOWNLOAD_MAFSMITH → PREPARE_MAFSMITH) or STUB_MAF → FILTER_MUTATIONS or PASSTHROUGH_MUTATIONS → _mutations.txt
   │
   ├─ VCF_TO_SEG (module, include_seg only) ── CNV VCF → _seg.txt, for every sample without a cached one
   │
@@ -109,7 +109,15 @@ FILTER_MUTATIONS runs `bin/filter_mutations.py` (it used to be an inline awk pro
 - `rna_inconclusive` = yes: `clinical_sample_format.py --rna-quality --rna-bad …` adds `RNA_QUALITY` (`Bad`/`NA`) to `data_clinical_sample.txt`; the column exists only with a screening file.
 - Reasons are case-insensitive; an unknown reason warns and is ignored. The three ID lists travel as `val` lists, `[]` when off (same pattern as CNV depth QC).
 
-**Phased VCFs** (optional samplesheet column `phased_vcf`, filled by `generate_samplesheet.py --phased-vcf-dir`; no pipeline param): WhatsHap-phased Pisces VCFs (`<name>.pisces.phased.vcf[.gz]`, `<name>` = folder name without `^\d+_`, else folder name, else sample_id). When set, the file **replaces** the folder's Pisces VCF in MAFSMITH and CNV_DEPTH_QC (both take `tuple(meta, folder, vcf)`, `vcf = []` = find the folder's Pisces VCF). MAFSMITH then runs `maf_add_vcf_annotations.py --phasing`: a record is phased when GT has `|`, its alt is on exactly one haplotype and FORMAT/PS is set; MAF rows sharing chromosome + PS are CIS (same haplotype) or TRANS. Columns `Phasing.Status` (CIS if any cis partner, else TRANS, else NA), `Phasing.Set`, `Phasing.Cis_Partners`, `Phasing.Trans_Partners` (`GENE HGVSp_Short`, else `chr:pos ref>alt`). WRITE_META declares `Phasing` only when the merged `data_mutations.txt` header has `Phasing.Status` (`ch_has_phasing`, read from MERGE_DEANON's output), so the validator never sees a namespace without its column. Fusing CIS juxtaposed variants into one MNV is **not** done (deferred by Justin, 2026-12-02).
+**Phased VCFs** (optional samplesheet column `phased_vcf`, filled by `generate_samplesheet.py --phased-vcf-dir`; no pipeline param): WhatsHap-phased Pisces VCFs (`<name>.pisces.phased.vcf[.gz]`, `<name>` = folder name without `^\d+_`, else folder name, else sample_id). When set, the file **replaces** the folder's Pisces VCF in MAFSMITH and CNV_DEPTH_QC (both take `tuple(meta, folder, vcf)`, `vcf = []` = find the folder's Pisces VCF). MAFSMITH then runs `maf_add_vcf_annotations.py --phasing`: a record is phased when GT has `|`, its alt is on exactly one haplotype and FORMAT/PS is set; MAF rows sharing chromosome + PS are CIS (same haplotype) or TRANS. Columns `Phasing.Status` (CIS if any cis partner, else TRANS, else NA), `Phasing.Set`, `Phasing.Cis_Partners`, `Phasing.Trans_Partners` (`GENE HGVSp_Short`, else `chr:pos ref>alt`). WRITE_META declares `Phasing` only when the merged `data_mutations.txt` header has `Phasing.Status` (`ch_has_phasing`, read from MERGE_DEANON's output), so the validator never sees a namespace without its column. **Fused VCFs** (optional column `fused_vcf`, needs `phased_vcf` or the run stops; `generate_samplesheet.py --fused-vcf-dir`, `<name>.pisces.phased.snpeff.fused.vcf[.gz]`):
+
+- **Same-codon rule** (Justin, 2026-12-07): `FUSE_CODON_VARIANTS` (`bin/fuse_codon_variants.py`, in PER_SAMPLE_FORMAT, mafsmith path only) builds `<id>.codon_fused.vcf`, which becomes MAFSMITH's `vcf`. CNV_DEPTH_QC keeps the phased VCF.
+- **What counts as fused:** a fused record is one absent from the phased VCF (chrom/pos/ref/alt). Records in both, such as Pisces' own MNVs, which can cross codons (BRAF `CC>AT`), pass through and are reported as `native_mnv`. Its parts are the phased substitutions inside its span whose changed bases match its ALT.
+- **Codon test:** a fusion is kept only when every SnpEff ANN entry of its ALT whose `HGVS.c` is in the CDS has `(A-1)//3 == (B-1)//3`, with a span of exactly the changed bases. `n.`, intronic and UTR entries are ignored; mixed (exon boundary) entries fail; no CDS entry fails.
+- **kept:** ANN/LOF/NMD are stripped, `INFO/FUSED_FROM` is added and the parts are dropped. MAFSMITH re-annotates it with fastVEP; SnpEff is never used for annotation.
+- **split:** the fused record is dropped and the parts stay; parts on different haplotypes also mean split.
+- **kept_no_components:** the test failed and the parts are not all in phased. The fused record is kept with a warning.
+- **Outputs:** the per-record decision goes to `samples/<id>/<id>_codon_fusion.tsv`. `maf_add_vcf_annotations.py --phasing` writes `Phasing.Fused_From` (`chr:pos ref>alt;…`, else `NA`). The real file (2026-12-07) had only codon-crossing fusions (SMO c.1371_1372, MYC c.75_77).
 
 ## Input Files (per-sample folder)
 
@@ -217,7 +225,7 @@ Merge/deanon/clinical steps always re-run over all samples combined. Use the sam
 
 **Filter mode is applied per sample**, so switching `--filter_tsv_variants` or changing a threshold does not touch samples already in `--outdir`: use a fresh `--outdir` (or delete `samples/<id>/`) to re-filter them. The post-merge filters (gene panel, gnomAD + ClinVar exception, VAF, CNV depth QC), the Genome Nexus lookup and `include_seg` apply to cached samples too. `fusion_metrics` does **not**: delete `{outdir}/samples/*/*_sv.txt` to rebuild cached samples' fusions from it. The post-merge pass re-flags `info.on_panel` and re-applies `exclude_genes` on cached samples, but a gene that an older run _dropped_ (before 2026-11-25, off-panel rows were dropped per sample; or a gene since removed from `exclude_genes`) only comes back after deleting `samples/<id>/`.
 
-The screening file (exclusions, fusion drops, RNA tag) applies to cached samples too. Phasing does **not**: a sample cached before it had a `phased_vcf` keeps blank `Phasing.*` cells; delete `samples/<id>/<id>_mutations.txt` to phase it.
+The screening file (exclusions, fusion drops, RNA tag) applies to cached samples too. Phasing and codon fusion do **not**: a sample cached before it had a `phased_vcf`/`fused_vcf` keeps blank `Phasing.*` cells and unfused variants; delete `samples/<id>/<id>_mutations.txt` to rebuild it.
 
 ---
 
@@ -238,7 +246,8 @@ python3 /path/to/bin/write_gene_panels.py <gene_panel.tsv> <linking_file> <study
 python3 /path/to/bin/cnv_depth_qc.py  <pisces.vcf[.gz]> <SAMPLE_ID> [--min-depth 250] [--min-fraction 0.95] [--pass-only]
 python3 /path/to/bin/screen_samples.py <screening.csv> <samplesheet.csv> [--exclude-reasons a,b] [--drop-fusion-reasons c,d] [--out screening.tsv]
 python3 /path/to/bin/maf_add_vcf_annotations.py <in.maf> <source.vcf[.gz]> <out.maf> [--phasing]
-python3 /path/to/bin/generate_samplesheet.py <input_dir> [-o samplesheet.csv] [--phased-vcf-dir DIR]
+python3 /path/to/bin/fuse_codon_variants.py <phased.vcf[.gz]> <fused.vcf[.gz]> --out <out.vcf> [--report <tsv>]
+python3 /path/to/bin/generate_samplesheet.py <input_dir> [-o samplesheet.csv] [--phased-vcf-dir DIR] [--fused-vcf-dir DIR]
 python3 /path/to/bin/format_mutations.py data_mutations.txt <linking_file>
 python3 /path/to/bin/format_sv.py       data_sv.txt         <linking_file>
 python3 /path/to/bin/format_cna_deanon.py data_cna.txt      <linking_file>

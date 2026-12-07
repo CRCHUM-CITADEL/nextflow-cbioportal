@@ -72,8 +72,9 @@ workflow AMPLISEQ_CBIOPORTAL {
         .map { row, excluded -> row }
 
     // -------------------------------------------------------------------------
-    // Build per-sample channel: tuple(meta, tsv, sample_folder, vcf)
+    // Build per-sample channel: tuple(meta, tsv, sample_folder, vcf, fused)
     // vcf: the samplesheet's phased_vcf (WhatsHap-phased Pisces VCF), or [] = the folder's Pisces VCF
+    // fused: the samplesheet's fused_vcf (SnpEff-annotated fused VCF, needs phased_vcf), or []
     // -------------------------------------------------------------------------
     ch_samples = ch_samplesheet_kept
         .map { row ->
@@ -92,41 +93,45 @@ workflow AMPLISEQ_CBIOPORTAL {
             }
             def tsv = tsvList[0]
             def vcf = row.phased_vcf?.trim() ? file(row.phased_vcf.trim(), checkIfExists: true) : []
-            tuple(meta, tsv, folder, vcf)
+            def fused = row.fused_vcf?.trim() ? file(row.fused_vcf.trim(), checkIfExists: true) : []
+            if (fused && !vcf) {
+                error "fused_vcf needs phased_vcf (sample ${row.sample_id}): split fusions come from the phased VCF"
+            }
+            tuple(meta, tsv, folder, vcf, fused)
         }
 
     // -------------------------------------------------------------------------
     // Incremental skip: branch samples by whether the 3 per-sample outputs exist (_seg.txt is separate)
     // -------------------------------------------------------------------------
-    ch_samples_branched = ch_samples.branch { meta, tsv, folder, vcf ->
+    ch_samples_branched = ch_samples.branch { meta, tsv, folder, vcf, fused ->
         existing: ['_sv.txt', '_cna.txt', '_mutations.txt'].every { suffix ->
             file("${params.outdir}/samples/${meta.sample_id}/${meta.sample_id}${suffix}").exists()
         }
         new_sample: true
     }
 
-    ch_samples_branched.existing.subscribe { meta, tsv, folder, vcf ->
+    ch_samples_branched.existing.subscribe { meta, tsv, folder, vcf, fused ->
         log.info "Skipping already-processed sample: ${meta.sample_id}"
     }
 
     // -------------------------------------------------------------------------
     // Per-sample: format SV, CNA and mutations (new samples only)
     // -------------------------------------------------------------------------
-    ch_tsv_new       = ch_samples_branched.new_sample.map { meta, tsv, folder, vcf -> tuple(meta, tsv) }
-    ch_vcf_input_new = ch_samples_branched.new_sample.map { meta, tsv, folder, vcf -> tuple(meta, folder, vcf) }
+    ch_tsv_new       = ch_samples_branched.new_sample.map { meta, tsv, folder, vcf, fused -> tuple(meta, tsv) }
+    ch_vcf_input_new = ch_samples_branched.new_sample.map { meta, tsv, folder, vcf, fused -> tuple(meta, folder, vcf, fused) }
 
     PER_SAMPLE_FORMAT(ch_tsv_new, ch_vcf_input_new)
 
     // -------------------------------------------------------------------------
     // Read existing per-sample outputs from disk (already-processed samples)
     // -------------------------------------------------------------------------
-    ch_existing_sv        = ch_samples_branched.existing.map { meta, tsv, folder, vcf ->
+    ch_existing_sv        = ch_samples_branched.existing.map { meta, tsv, folder, vcf, fused ->
         file("${params.outdir}/samples/${meta.sample_id}/${meta.sample_id}_sv.txt")
     }
-    ch_existing_cna       = ch_samples_branched.existing.map { meta, tsv, folder, vcf ->
+    ch_existing_cna       = ch_samples_branched.existing.map { meta, tsv, folder, vcf, fused ->
         file("${params.outdir}/samples/${meta.sample_id}/${meta.sample_id}_cna.txt")
     }
-    ch_existing_mutations = ch_samples_branched.existing.map { meta, tsv, folder, vcf ->
+    ch_existing_mutations = ch_samples_branched.existing.map { meta, tsv, folder, vcf, fused ->
         file("${params.outdir}/samples/${meta.sample_id}/${meta.sample_id}_mutations.txt")
     }
 
@@ -135,12 +140,12 @@ workflow AMPLISEQ_CBIOPORTAL {
     // -------------------------------------------------------------------------
     ch_seg = Channel.empty()
     if (params.include_seg.toString().toBoolean()) {
-        ch_seg_branched = ch_samples.branch { meta, tsv, folder, vcf ->
+        ch_seg_branched = ch_samples.branch { meta, tsv, folder, vcf, fused ->
             cached: file("${params.outdir}/samples/${meta.sample_id}/${meta.sample_id}_seg.txt").exists()
             todo: true
         }
-        VCF_TO_SEG(ch_seg_branched.todo.map { meta, tsv, folder, vcf -> tuple(meta, folder) })
-        ch_seg = VCF_TO_SEG.out.mix(ch_seg_branched.cached.map { meta, tsv, folder, vcf ->
+        VCF_TO_SEG(ch_seg_branched.todo.map { meta, tsv, folder, vcf, fused -> tuple(meta, folder) })
+        ch_seg = VCF_TO_SEG.out.mix(ch_seg_branched.cached.map { meta, tsv, folder, vcf, fused ->
             file("${params.outdir}/samples/${meta.sample_id}/${meta.sample_id}_seg.txt")
         })
     }
@@ -166,7 +171,7 @@ workflow AMPLISEQ_CBIOPORTAL {
     // CNV calls dropped and are left out of the CNA case lists
     // -------------------------------------------------------------------------
     if (params.filter_cnv_depth.toString().toBoolean()) {
-        CNV_DEPTH_QC(ch_samples.map { meta, tsv, folder, vcf -> tuple(meta, folder, vcf) })
+        CNV_DEPTH_QC(ch_samples.map { meta, tsv, folder, vcf, fused -> tuple(meta, folder, vcf) })
 
         CNV_DEPTH_QC.out.collectFile(
             name: 'cnv_depth_qc.tsv',

@@ -12,7 +12,8 @@ ignored), MAF-style start position and alt allele; only empty cells are filled.
 Phasing.Trans_Partners. A record is phased when the sample's GT is phased (`|`) with the alt on one
 haplotype only, and FORMAT/PS is set. Two MAF rows in the same chromosome + PS are CIS when their
 alts sit on the same haplotype, TRANS otherwise. Status is CIS if any partner is cis, else TRANS;
-NA when unphased, homozygous or alone in its phase set.
+NA when unphased, homozygous or alone in its phase set. Phasing.Fused_From lists the phased variants
+a same-codon fused record was built from (INFO FUSED_FROM, written by fuse_codon_variants.py), else NA.
 
 Usage: maf_add_vcf_annotations.py <in.maf> <source.vcf[.gz]> <out.maf> [--phasing]
 """
@@ -22,7 +23,7 @@ import gzip
 import sys
 
 FILLABLE = ("dbSNP_RS", "Existing_variation", "CLIN_SIG", "AF")
-PHASING = ("Phasing.Status", "Phasing.Set", "Phasing.Cis_Partners", "Phasing.Trans_Partners")
+PHASING = ("Phasing.Status", "Phasing.Set", "Phasing.Cis_Partners", "Phasing.Trans_Partners", "Phasing.Fused_From")
 EMPTY = ("", ".", "-", "NA")
 
 
@@ -86,8 +87,14 @@ def load_vcf(path):
                     "AF": af[n - 1] if len(af) >= n and af[n - 1] not in EMPTY else "",
                     "hap": haplotype(sample.get("GT", ""), n) if ps not in EMPTY else None,
                     "ps": ps,
+                    "fused": fused_from(kv.get("FUSED_FROM", "")),
                 }
     return ann
+
+
+def fused_from(value):
+    """FUSED_FROM `chr:pos:ref>alt,...` as `chr:pos ref>alt;...` ('' when absent)."""
+    return ";".join(" ".join(v.rsplit(":", 1)) for v in value.split(",") if v)
 
 
 def partner_label(row, col):
@@ -114,7 +121,8 @@ def add_phasing(rows, hits, col):
                 if j != i:
                     (cis if hap == hit["hap"] else trans).append(partner_label(rows[j], col))
         status = "CIS" if cis else "TRANS" if trans else "NA"
-        values = (status, hit["ps"] if status != "NA" else "NA", ";".join(cis) or "NA", ";".join(trans) or "NA")
+        values = (status, hit["ps"] if status != "NA" else "NA", ";".join(cis) or "NA", ";".join(trans) or "NA",
+                  (hit or {}).get("fused") or "NA")
         for name, value in zip(PHASING, values):
             row[col[name]] = value
     return sum(1 for r in rows if r[col["Phasing.Status"]] != "NA")

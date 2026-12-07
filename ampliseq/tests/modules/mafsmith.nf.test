@@ -175,6 +175,45 @@ nextflow_process {
         }
     }
 
+    // FUSE_CODON_VARIANTS output (fixture pinned by its test): fused 1502 GG>TA is one DNP row with its parts listed
+    test("Codon-fused VCF: one row per kept fusion with Phasing.Fused_From") {
+
+        when {
+            process {
+                """
+                def bundle = file('${outputDir}/bundle_fused')
+                file('${projectDir}/tests/modules/fixtures/mafsmith_bundle_nochr').copyTo(bundle)
+                input[0] = Channel.of([
+                    [group: 'G', subject_id: 'S1', sample_id: 'SAMPLE_TOY'],
+                    file('${projectDir}/tests/modules/fixtures/SAMPLE_TOY'),
+                    file('${projectDir}/tests/modules/fixtures/fused/SAMPLE_TOY.codon_fused.vcf')
+                ])
+                input[1] = bundle
+                input[2] = []
+                """
+            }
+        }
+
+        then {
+            assert process.success
+
+            def lines = path(process.out[0][0][1].toString()).readLines()
+            def header = lines[0].split('\t', -1) as List
+            def rows = lines.drop(1).collect { it.split('\t', -1) }
+            def col = { String n -> assert header.indexOf(n) >= 0 : "no ${n} column"; header.indexOf(n) }
+            def at = { String pos -> def r = rows.findAll { it[col('Start_Position')] == pos }; assert r.size() == 1 : "${r.size()} MAF rows at ${pos}"; r[0] }
+
+            assert rows.size() == 6
+            assert !rows.any { it[col('Start_Position')] == '1503' }
+            assert at('1502')[col('Variant_Type')] == 'DNP'
+            assert at('1502')[col('Tumor_Seq_Allele2')] == 'TA'
+            assert at('1502')[col('HGVSp_Short')] == 'p.W134L'
+            assert at('1502')[col('Phasing.Fused_From')] == 'chr1:1502 G>T;chr1:1503 G>A'
+            assert at('1500')[col('Phasing.Fused_From')] == 'NA'
+            assert at('1500')[col('Phasing.Cis_Partners')] == 'TESTG p.W134L'
+        }
+    }
+
     // Without --skip-annotation an empty bundle (e.g. a stub-run leftover in assets/mafsmith) must fail
     // rs113488022 (BRAF V600E) on the real GRCh37.87 BRAF models (fixture: chr7 shifted by -140418000).
     // GRCh37.87 has no canonical tags, so without a list mafsmith takes the longest cDNA, the partial

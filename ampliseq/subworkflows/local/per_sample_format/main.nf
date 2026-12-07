@@ -2,6 +2,7 @@ include { FORMAT_SV             } from '../../../modules/local/format_sv/main.nf
 include { FORMAT_CNA            } from '../../../modules/local/format_cna/main.nf'
 include { STUB_MAF              } from '../../../modules/local/stub_maf/main.nf'
 include { MAFSMITH              } from '../../../modules/local/mafsmith/main.nf'
+include { FUSE_CODON_VARIANTS   } from '../../../modules/local/fuse_codon_variants/main.nf'
 include { DOWNLOAD_MAFSMITH     } from '../../../modules/local/download_mafsmith/main.nf'
 include { PREPARE_MAFSMITH      } from '../../../modules/local/prepare_mafsmith/main.nf'
 include { FILTER_MUTATIONS      } from '../../../modules/local/filter_mutations/main.nf'
@@ -11,10 +12,10 @@ workflow PER_SAMPLE_FORMAT {
 
     take:
     ch_tsv       // channel: tuple(meta, tsv)
-    ch_vcf_input // channel: tuple(meta, sample_folder, vcf); vcf = phased Pisces VCF or []
+    ch_vcf_input // channel: tuple(meta, sample_folder, vcf, fused); vcf = phased Pisces VCF or [], fused = fused VCF or []
 
     main:
-    ch_folder   = ch_vcf_input.map { meta, folder, vcf -> tuple(meta, folder) }
+    ch_folder   = ch_vcf_input.map { meta, folder, vcf, fused -> tuple(meta, folder) }
     ch_sv_input = ch_tsv.join(ch_folder)  // → tuple(meta, tsv, sample_folder)
     def fusion_metrics = params.fusion_metrics ? file(params.fusion_metrics, checkIfExists: true) : []
     // Gene panel also filters the published per-sample files (MERGE_DEANON re-filters cached ones)
@@ -50,7 +51,15 @@ workflow PER_SAMPLE_FORMAT {
         // Preferred transcripts; unset, empty or "null" = mafsmith's own choice (longest cDNA)
         def custom_enst = params.mafsmith_custom_enst?.toString()?.trim()
         def ch_custom_enst = custom_enst && custom_enst != 'null' ? file(custom_enst, checkIfExists: true) : []
-        MAFSMITH(ch_vcf_input, ch_mafsmith_data, ch_custom_enst)
+        // Same-codon fusions from the fused VCF replace their phased components; the rest stay split
+        ch_vcf_branched = ch_vcf_input.branch { meta, folder, vcf, fused ->
+            fused: fused
+            plain: true
+        }
+        FUSE_CODON_VARIANTS(ch_vcf_branched.fused)
+        ch_mafsmith_input = FUSE_CODON_VARIANTS.out.vcf
+            .mix(ch_vcf_branched.plain.map { meta, folder, vcf, fused -> tuple(meta, folder, vcf) })
+        MAFSMITH(ch_mafsmith_input, ch_mafsmith_data, ch_custom_enst)
         ch_maf = MAFSMITH.out
     }
 

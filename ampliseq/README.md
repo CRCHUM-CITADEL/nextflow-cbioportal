@@ -15,23 +15,25 @@ Requires Nextflow >= 26.04.4 and Apptainer.
 A helper script can automatically generate the samplesheet from a directory of sample folders:
 
 ```bash
-python3 bin/generate_samplesheet.py /path/to/sample_data -o samplesheet.csv [--phased-vcf-dir /path/to/whatshap_vcfs]
+python3 bin/generate_samplesheet.py /path/to/sample_data -o samplesheet.csv [--phased-vcf-dir /path/to/whatshap_vcfs] [--fused-vcf-dir /path/to/fused_vcfs]
 ```
 
 The input directory is either one cohort folder or a folder of cohort folders. If it holds sample folders directly, it is the cohort (group = its name) and only those sample folders are read: other subfolders (`Excluded`, `Fused_variants_*`, …) and loose files (patient/sample/linking files, QC spreadsheets) are ignored and listed once at the end. Otherwise each subfolder that holds sample folders is a cohort (group = its name), except one named `excluded`. A sample folder is one holding `*-basespace-pisces.final.vcf[.gz]` or `analysis_*_export.tsv`; it needs both, and one missing either is skipped and listed with what is missing. The `sample_id` is the VCF filename prefix (before `-basespace-`) and the `subject_id` is the `sample_id` up to its first `_`.
 
 `--phased-vcf-dir` points at a folder of WhatsHap-phased Pisces VCFs, one per sample, named `<name>.pisces.phased.vcf[.gz]` (e.g. `23HI004957-1-A05-3.pisces.phased.vcf`). Each sample gets its VCF in a `phased_vcf` column. `<name>` is matched, ignoring case, against the sample folder name without its leading `NNNN_`, then the whole folder name, then the `sample_id`. The script lists the samples without a phased VCF and the phased VCFs that matched no sample.
 
+`--fused-vcf-dir` does the same for SnpEff-annotated fused VCFs, named `<name>.pisces.phased.snpeff.fused.vcf[.gz]`, in a `fused_vcf` column. Both kinds can sit in one folder. A sample with a fused VCF but no phased VCF is warned about, because the pipeline stops on it.
+
 #### Samplesheet format
 
 **Samplesheet** (`samplesheet.csv`):
 
 ```csv
-group,subject_id,sample_id,folder_location,phased_vcf
-cohort_A,PATIENT_001,SAMPLE_001,path/to/samples/SAMPLE_001,path/to/phased/SAMPLE_001.pisces.phased.vcf
+group,subject_id,sample_id,folder_location,phased_vcf,fused_vcf
+cohort_A,PATIENT_001,SAMPLE_001,path/to/samples/SAMPLE_001,path/to/phased/SAMPLE_001.pisces.phased.vcf,path/to/fused/SAMPLE_001.pisces.phased.snpeff.fused.vcf
 ```
 
-`phased_vcf` is optional (the column, or a cell, may be empty). When it is set, that VCF replaces the folder's Pisces VCF for mutations and the CNV depth QC, and mutations get phasing columns (see [Phasing](#phasing)).
+`phased_vcf` is optional (the column, or a cell, may be empty). When it is set, that VCF replaces the folder's Pisces VCF for mutations and the CNV depth QC, and mutations get phasing columns (see [Phasing](#phasing)). `fused_vcf` is optional too and needs `phased_vcf` (see [Fused variants](#fused-variants)).
 
 Each sample folder must contain:
 
@@ -132,6 +134,18 @@ With phased VCFs in the samplesheet, `data_mutations.txt` gets four columns, sho
 - `Phasing.Cis_Partners` / `Phasing.Trans_Partners`: the partner mutations (`GENE p.X123Y`, or `chr:pos ref>alt`), `;`-separated.
 
 Partners are the mutations in the sample's MAF before the merged-data filters, so a partner later dropped (e.g. by gnomAD) is still listed. Samples already in `--outdir` are not re-phased: delete `{outdir}/samples/<id>/<id>_mutations.txt` to phase them.
+
+#### Fused variants
+
+A fused VCF holds the phased VCF's variants with some cis variants fused into one multi-base substitution and annotated by SnpEff. A fusion is used only when all its changed bases are in **one codon**, so that it describes a single amino-acid change:
+
+- The codon is read from SnpEff's `HGVS.c` (`c.A_B`). Every protein-coding transcript in which the fusion lies in the coding sequence must put `A` and `B` in the same codon. Intronic and UTR annotations are ignored. A fusion with no coding annotation, or one that crosses an exon boundary, fails.
+- **Same codon:** the fused record replaces its parts. Its annotation comes from fastVEP like every other mutation (SnpEff is only used for the codon test). Its `Phasing.Fused_From` column lists the parts (`chr:pos ref>alt`, `;`-separated); it is `NA` on other rows.
+- **Different codons** (e.g. SMO `c.1371_1372`, codons 457/458): the fusion is dropped, and its parts from the phased VCF are kept as separate mutations.
+- A variant present in both VCFs, for example an MNV that Pisces called itself, is left as it is.
+- If a fusion fails the test but the phased VCF does not hold its parts, it is kept, with a warning.
+
+Each decision is written to `{outdir}/samples/<id>/<id>_codon_fusion.tsv`. Samples already in `--outdir` are not re-fused: delete `{outdir}/samples/<id>/<id>_mutations.txt` to rebuild them.
 
 #### Gene panel
 

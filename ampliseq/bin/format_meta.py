@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
 """
 Generate cBioPortal meta files for all data types.
-Usage: python3 format_meta.py <study_id> [out_dir] [--no-seg] [--namespaces a,b] [--sv-namespaces c] [--cna-namespaces d]
+Usage: python3 format_meta.py <study_id> [out_dir] [--namespaces a,b] [--sv-namespaces c] [--cna-namespaces d]
 
---no-seg skips meta_seg.txt. Without segment data cBioPortal does not compute
-Fraction Genome Altered.
 --namespaces adds "namespaces: a,b" to meta_mutations.txt, so cBioPortal imports
 and shows the MAF columns prefixed "a." / "b." (e.g. gnomAD.AF).
 --sv-namespaces does the same for meta_sv.txt (e.g. FusionMetrics.ZR_score). The
@@ -67,17 +65,6 @@ genetic_alteration_type: CLINICAL
 datatype: SAMPLE_ATTRIBUTES
 data_filename: data_clinical_sample.txt
 """,
-    "meta_seg.txt": """\
-cancer_study_identifier: {study_id}
-genetic_alteration_type: COPY_NUMBER_ALTERATION
-datatype: SEG
-stable_id: seg
-show_profile_in_analysis_tab: false
-name: Segments (Copy Number)
-description: Segment-level copy number data for {study_id}. seg.mean = log2(CN/2).
-data_filename: data_seg.txt
-reference_genome_id: hg19
-""",
 }
 
 
@@ -85,7 +72,6 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('study_id')
     parser.add_argument('out_dir', nargs='?', default='.')
-    parser.add_argument('--no-seg', action='store_true')
     parser.add_argument('--namespaces', default='')
     parser.add_argument('--sv-namespaces', default='')
     parser.add_argument('--cna-namespaces', default='')
@@ -97,8 +83,6 @@ def main():
     os.makedirs(out_dir, exist_ok=True)
 
     for filename, template in TEMPLATES.items():
-        if args.no_seg and filename == "meta_seg.txt":
-            continue
         path = os.path.join(out_dir, filename)
         content = template.format(study_id=study_id)
         if args.namespaces and filename == "meta_mutations.txt":

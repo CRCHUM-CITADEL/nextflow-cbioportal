@@ -10,9 +10,7 @@ include { STUDY_METADATA     } from '../subworkflows/local/study_metadata/main'
 include { FILTER_LINKING     } from '../modules/local/filter_linking/main'
 include { BUILD_ANON_LINKING } from '../modules/local/build_anon_linking/main'
 include { PACKAGE_CBIOPORTAL } from '../modules/local/package_cbioportal/main'
-include { CNV_DEPTH_QC       } from '../modules/local/cnv_depth_qc/main'
 include { SCREEN_SAMPLES     } from '../modules/local/screen_samples/main'
-include { VCF_TO_SEG         } from '../modules/local/vcf_to_seg/main'
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -101,7 +99,7 @@ workflow AMPLISEQ_CBIOPORTAL {
         }
 
     // -------------------------------------------------------------------------
-    // Incremental skip: branch samples by whether the 3 per-sample outputs exist (_seg.txt is separate)
+    // Incremental skip: branch samples by whether the 3 per-sample outputs exist
     // -------------------------------------------------------------------------
     ch_samples_branched = ch_samples.branch { meta, tsv, folder, vcf, fused ->
         existing: ['_sv.txt', '_cna.txt', '_mutations.txt'].every { suffix ->
@@ -136,21 +134,6 @@ workflow AMPLISEQ_CBIOPORTAL {
     }
 
     // -------------------------------------------------------------------------
-    // Segments: only with include_seg; built for every sample without a cached _seg.txt
-    // -------------------------------------------------------------------------
-    ch_seg = Channel.empty()
-    if (params.include_seg.toString().toBoolean()) {
-        ch_seg_branched = ch_samples.branch { meta, tsv, folder, vcf, fused ->
-            cached: file("${params.outdir}/samples/${meta.sample_id}/${meta.sample_id}_seg.txt").exists()
-            todo: true
-        }
-        VCF_TO_SEG(ch_seg_branched.todo.map { meta, tsv, folder, vcf, fused -> tuple(meta, folder) })
-        ch_seg = VCF_TO_SEG.out.mix(ch_seg_branched.cached.map { meta, tsv, folder, vcf, fused ->
-            file("${params.outdir}/samples/${meta.sample_id}/${meta.sample_id}_seg.txt")
-        })
-    }
-
-    // -------------------------------------------------------------------------
     // Filter linking file to only samples in the samplesheet
     // -------------------------------------------------------------------------
     ch_linking = Channel.value(file(params.linking_file))
@@ -166,64 +149,26 @@ workflow AMPLISEQ_CBIOPORTAL {
     ch_output_linking = ch_filtered_linking
 
     // -------------------------------------------------------------------------
-    // CNV depth QC (all samples, incl. cached ones): samples where fewer than
-    // cnv_min_depth_fraction of Pisces variants reach cnv_min_depth have their
-    // CNV calls dropped and are left out of the CNA case lists
-    // -------------------------------------------------------------------------
-    if (params.filter_cnv_depth.toString().toBoolean()) {
-        CNV_DEPTH_QC(ch_samples.map { meta, tsv, folder, vcf, fused -> tuple(meta, folder, vcf) })
-
-        CNV_DEPTH_QC.out.collectFile(
-            name: 'cnv_depth_qc.tsv',
-            storeDir: "${params.outdir}/qc",
-            seed: "sample_id\tn_variants\tn_ge_min_depth\tfraction\tstatus\n",
-            sort: { it.name }
-        )
-
-        ch_cnv_failed_ids = CNV_DEPTH_QC.out
-            .map { f -> f.text.trim().split('\t') }
-            .filter { cols -> cols[4] == 'FAIL' }
-            .map { cols -> cols[0] }
-
-        ch_cnv_failed_ids.subscribe { id ->
-            log.info "CNV depth QC failed, dropping CNV calls for: ${id}"
-        }
-
-        ch_cnv_failed = ch_cnv_failed_ids.collect().ifEmpty([])
-    } else {
-        ch_cnv_failed = Channel.value([])
-    }
-
-    // -------------------------------------------------------------------------
     // Collect: merge new + existing outputs, then remap sample IDs
     // -------------------------------------------------------------------------
     MERGE_DEANON(
         PER_SAMPLE_FORMAT.out.sv.mix(ch_existing_sv).collect(),
         PER_SAMPLE_FORMAT.out.cna.mix(ch_existing_cna).collect(),
         PER_SAMPLE_FORMAT.out.mutations.mix(ch_existing_mutations).collect(),
-        ch_seg.collect(),
         ch_output_linking,
-        ch_cnv_failed,
         ch_screen_drop_sv
     )
 
     // -------------------------------------------------------------------------
     // Once: clinical files, case lists, and meta files
     // -------------------------------------------------------------------------
-    // Phasing namespace only when the merged MAF has the columns (phased samples in this or an earlier run)
-    ch_has_phasing = MERGE_DEANON.out.mutations.map { maf ->
-        maf.withReader { r -> r.readLine()?.split('\t')?.contains('Phasing.Status') ?: false }
-    }
-
     STUDY_METADATA(
         Channel.fromPath(params.patient_file),
         Channel.fromPath(params.sample_file),
         ch_filtered_linking,
         ch_output_linking,
-        ch_cnv_failed,
         ch_screen_drop_sv,
         ch_screen_rna_bad,
-        ch_has_phasing,
         params.study_id
     )
 
@@ -233,7 +178,6 @@ workflow AMPLISEQ_CBIOPORTAL {
     all_data_files = MERGE_DEANON.out.mutations
         .mix(MERGE_DEANON.out.sv)
         .mix(MERGE_DEANON.out.cna)
-        .mix(MERGE_DEANON.out.seg)
         .mix(STUDY_METADATA.out.clinical_patient)
         .mix(STUDY_METADATA.out.clinical_sample)
         .mix(STUDY_METADATA.out.gene_panel_data)

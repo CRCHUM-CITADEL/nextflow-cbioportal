@@ -1,0 +1,42 @@
+nextflow_process {
+
+    name "Test MAF_PHASING"
+    script "modules/local/maf_phasing/main.nf"
+    process "MAF_PHASING"
+    tag "module"
+
+    // S1 was merged from a cached unphased file (no Phasing.* cells); S2's p.A2V partner was filtered out
+    test("NA-fills Phasing columns, drops missing partners and flags new protein groups") {
+
+        when {
+            params { outdir = "$outputDir" }
+            process {
+                """
+                file("${params.outdir}/phasing_inputs").mkdirs()
+                file("${params.outdir}/phasing_inputs/data_mutations.txt").text =
+                    'Hugo_Symbol\\tTumor_Sample_Barcode\\tChromosome\\tStart_Position\\tReference_Allele\\tTumor_Seq_Allele2\\tHGVSp_Short\\tPhasing.Status\\tPhasing.Set\\tPhasing.Cis_Partners\\tPhasing.Trans_Partners\\n' +
+                    'G\\tS1\\tchr1\\t100\\tA\\tT\\tp.A1V\\t\\t\\t\\t\\n' +
+                    'G\\tS2\\tchr1\\t100\\tA\\tT\\tp.A1V\\tCIS\\t90\\tG p.A2V;G p.A3L\\tNA\\n' +
+                    'G\\tS2\\tchr1\\t106\\tC\\tA\\tp.A3L\\tCIS\\t90\\tG p.A1V;G p.A2V\\tNA\\n' +
+                    'G\\tS2\\tchr1\\t200\\tC\\tT\\tp.Q9X\\tCIS\\t190\\tG p.Q8X\\tNA\\n'
+                input[0] = file("${params.outdir}/phasing_inputs/data_mutations.txt")
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            def lines = path(process.out[0][0].toString()).readLines()
+            def header = lines[0].split('\t', -1) as List
+            def rows = lines.drop(1).collect { it.split('\t', -1) }
+            def cols = ['Phasing.Status', 'Phasing.Set', 'Phasing.Cis_Partners', 'Phasing.Trans_Partners',
+                        'Phasing.Fused_From', 'Phasing.New_Protein_Group']
+            def get = { r -> cols.collect { r[header.indexOf(it)] } }
+            assert header.containsAll(cols)
+            assert get(rows[0]) == ['NA'] * 6
+            assert get(rows[1]) == ['CIS', '90', 'G p.A3L', 'NA', 'NA', 'true']
+            assert get(rows[2]) == ['CIS', '90', 'G p.A1V', 'NA', 'NA', 'true']
+            assert get(rows[3]) == ['NA'] * 6
+        }
+    }
+}

@@ -14,6 +14,8 @@ haplotype only, and FORMAT/PS is set. Two MAF rows in the same chromosome + PS a
 alts sit on the same haplotype, TRANS otherwise. Status is CIS if any partner is cis, else TRANS;
 NA when unphased, homozygous or alone in its phase set. Phasing.Fused_From lists the phased variants
 a same-codon fused record was built from (INFO FUSED_FROM, written by fuse_codon_variants.py), else NA.
+Phasing.New_Protein_Group comes from maf_phasing.py. Without --phasing every Phasing.* cell is NA, so the
+columns always exist.
 
 Usage: maf_add_vcf_annotations.py <in.maf> <source.vcf[.gz]> <out.maf> [--phasing]
 """
@@ -22,13 +24,9 @@ import csv
 import gzip
 import sys
 
+from maf_phasing import EMPTY, PHASING, finalize, nochr, partner_label
+
 FILLABLE = ("dbSNP_RS", "Existing_variation", "CLIN_SIG", "AF")
-PHASING = ("Phasing.Status", "Phasing.Set", "Phasing.Cis_Partners", "Phasing.Trans_Partners", "Phasing.Fused_From")
-EMPTY = ("", ".", "-", "NA")
-
-
-def nochr(c):
-    return c[3:] if c.startswith("chr") else c
 
 
 def maf_key(chrom, pos, ref, alt):
@@ -97,18 +95,8 @@ def fused_from(value):
     return ";".join(" ".join(v.rsplit(":", 1)) for v in value.split(",") if v)
 
 
-def partner_label(row, col):
-    """`GENE p.X1Y` when the MAF has a protein change, else `chrom:start ref>alt`."""
-    hgvsp = row[col["HGVSp_Short"]] if "HGVSp_Short" in col else ""
-    if hgvsp not in EMPTY:
-        gene = row[col["Hugo_Symbol"]] if "Hugo_Symbol" in col else ""
-        return f"{gene} {hgvsp}".strip()
-    ref = row[col["Reference_Allele"]] if "Reference_Allele" in col else ""
-    return f"{row[col['Chromosome']]}:{row[col['Start_Position']]} {ref}>{row[col['Tumor_Seq_Allele2']]}"
-
-
 def add_phasing(rows, hits, col):
-    """Fill the Phasing.* columns of every row from the (chrom, PS, haplotype) of its VCF record."""
+    """Fill Status/Set/partners/Fused_From of every row from the (chrom, PS, haplotype) of its VCF record."""
     groups = {}
     for i, hit in enumerate(hits):
         if hit and hit["hap"] is not None:
@@ -123,9 +111,9 @@ def add_phasing(rows, hits, col):
         status = "CIS" if cis else "TRANS" if trans else "NA"
         values = (status, hit["ps"] if status != "NA" else "NA", ";".join(cis) or "NA", ";".join(trans) or "NA",
                   (hit or {}).get("fused") or "NA")
-        for name, value in zip(PHASING, values):
+        for name, value in zip(("Phasing.Status", "Phasing.Set", "Phasing.Cis_Partners", "Phasing.Trans_Partners",
+                                "Phasing.Fused_From"), values):
             row[col[name]] = value
-    return sum(1 for r in rows if r[col["Phasing.Status"]] != "NA")
 
 
 def main():
@@ -146,7 +134,7 @@ def main():
     missing = [c for c in ("Chromosome", "Start_Position", "Tumor_Seq_Allele2") if c not in col]
     if missing:
         sys.exit(f"ERROR: MAF lacks {', '.join(missing)}")
-    for name in FILLABLE + (PHASING if args.phasing else ()):  # add any column mafsmith did not emit
+    for name in FILLABLE + PHASING:  # add any column mafsmith did not emit
         if name not in col:
             col[name] = len(header)
             header.append(name)
@@ -166,14 +154,17 @@ def main():
                 row[col[name]] = hit[name]
                 filled += 1
 
-    phased = add_phasing(rows, hits, col) if args.phasing else 0
+    if args.phasing:
+        add_phasing(rows, hits, col)
+    _, phased, _, new_protein = finalize(header, rows)  # NA-fills (all NA without --phasing), New_Protein_Group
 
     with open(maf_out, "w", newline="") as fh:
         writer = csv.writer(fh, delimiter="\t", lineterminator="\n")
         writer.writerow(header)
         writer.writerows(rows)
     print(f"maf_add_vcf_annotations: {matched}/{len(rows)} MAF rows matched to VCF records, "
-          f"{filled} cells filled" + (f", {phased} with a cis/trans partner" if args.phasing else ""), file=sys.stderr)
+          f"{filled} cells filled, {phased} with a cis/trans partner, {new_protein} in a new protein group",
+          file=sys.stderr)
 
 
 if __name__ == "__main__":

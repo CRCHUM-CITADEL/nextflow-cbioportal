@@ -6,30 +6,25 @@ nextflow_process {
     tag "module"
     tag "filter"
 
-    // Thresholds are strict: AF / VAF equal to the threshold are kept. With both columns listed
-    // the higher of exome and genome AF counts. Missing values (blank, '.') and t_depth 0 never remove a row.
-    test("Drops mutations with gnomAD AF > 0.5 or VAF > 0.5") {
+    // Strict threshold; with both columns listed the higher counts; blank/'.' never removes a row
+    test("Drops mutations with gnomAD AF > 0.5") {
 
         when {
             params {
                 outdir            = "$outputDir"
                 filter_gnomad_af  = true
-                filter_vaf        = true
                 max_gnomad_af     = 0.5
-                max_vaf           = 0.5
                 gnomad_af_columns = 'gnomADe_AF,gnomADg_AF'
             }
             process {
                 """
                 file("${params.outdir}/af_inputs").mkdirs()
                 file("${params.outdir}/af_inputs/data_mutations.txt").text =
-                    'Hugo_Symbol\\tTumor_Sample_Barcode\\tt_depth\\tt_alt_count\\tgnomADe_AF\\tgnomADg_AF\\n' +
-                    'AT_THRESHOLD\\tS\\t100\\t50\\t0.5\\t0.4\\n' +
-                    'EXOME_HIGH\\tS\\t100\\t10\\t0.51\\t\\n' +
-                    'GENOME_HIGH\\tS\\t100\\t10\\t0.2\\t0.62\\n' +
-                    'VAF_HIGH\\tS\\t100\\t51\\t\\t\\n' +
-                    'MISSING\\tS\\t\\t\\t.\\t\\n' +
-                    'ZERO_DEPTH\\tS\\t0\\t0\\t0.01\\t0.01\\n'
+                    'Hugo_Symbol\\tgnomADe_AF\\tgnomADg_AF\\n' +
+                    'AT_THRESHOLD\\t0.5\\t0.4\\n' +
+                    'EXOME_HIGH\\t0.51\\t\\n' +
+                    'GENOME_HIGH\\t0.2\\t0.62\\n' +
+                    'MISSING\\t.\\t\\n'
                 input[0] = file("${params.outdir}/af_inputs/data_mutations.txt")
                 """
             }
@@ -38,7 +33,7 @@ nextflow_process {
         then {
             assert process.success
             def kept = path(process.out[0][0].toString()).readLines().drop(1).collect { it.split('\t')[0] }
-            assert kept == ['AT_THRESHOLD', 'MISSING', 'ZERO_DEPTH']
+            assert kept == ['AT_THRESHOLD', 'MISSING']
         }
     }
 
@@ -98,34 +93,6 @@ nextflow_process {
             assert process.success
             def kept = path(process.out[0][0].toString()).readLines().drop(1).collect { it.split('\t')[0] }
             assert kept == ['COMBINED_AT', 'NOT_IN_GNOMAD']
-        }
-    }
-
-    test("VAF filter only, with a custom threshold") {
-
-        when {
-            params {
-                outdir           = "$outputDir"
-                filter_gnomad_af = false
-                filter_vaf       = true
-                max_vaf          = 0.3
-            }
-            process {
-                """
-                file("${params.outdir}/af_inputs").mkdirs()
-                file("${params.outdir}/af_inputs/data_mutations.txt").text =
-                    'Hugo_Symbol\\tt_depth\\tt_alt_count\\tgnomADe_AF\\n' +
-                    'VAF_0.2\\t100\\t20\\t0.9\\n' +
-                    'VAF_0.4\\t100\\t40\\t0.0\\n'
-                input[0] = file("${params.outdir}/af_inputs/data_mutations.txt")
-                """
-            }
-        }
-
-        then {
-            assert process.success
-            def kept = path(process.out[0][0].toString()).readLines().drop(1).collect { it.split('\t')[0] }
-            assert kept == ['VAF_0.2']   // gnomAD 0.9 kept: gnomAD filter off
         }
     }
 
@@ -193,15 +160,12 @@ nextflow_process {
         }
     }
 
-    // Stub MAFs have no gnomAD / depth columns
-    test("Passes rows through when the gnomAD / VAF columns are missing") {
+    test("Passes rows through when the gnomAD columns are missing") {
 
         when {
             params {
                 outdir           = "$outputDir"
                 filter_gnomad_af = true
-                filter_vaf       = true
-                max_vaf          = 0.5
             }
             process {
                 """

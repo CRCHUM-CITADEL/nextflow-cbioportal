@@ -198,13 +198,12 @@ nextflow_process {
         }
     }
 
-    test("Fusion metrics TSV, filter mode: Junction Read Count >= 1000 and ZR-score >= sv_min_zr_score") {
+    test("Fusion metrics TSV, filter mode: Junction Read Count >= 1000") {
 
         when {
             params {
                 outdir              = "$outputDir"
                 filter_tsv_variants = true
-                sv_min_zr_score     = 5
             }
             process {
                 """
@@ -224,7 +223,7 @@ nextflow_process {
             assert process.success
             def rows = path(process.out[0][0].toString()).readLines().drop(1)
                 .collect { l -> [SV_COLUMNS, l.split('\t', -1) as List].transpose().collectEntries() }
-            // CD74--ROS1: 12 junction reads; KIF5B--RET: 5 junction reads and ZR-score N/A
+            // CD74--ROS1: 12 junction reads; KIF5B--RET: 5
             assert rows*.Site1_Hugo_Symbol == ['EML4']
         }
     }
@@ -264,7 +263,6 @@ nextflow_process {
             params {
                 outdir              = "$outputDir"
                 filter_tsv_variants = true
-                sv_min_zr_score     = 0.5
             }
             process {
                 """
@@ -286,7 +284,7 @@ nextflow_process {
             assert process.success
             def rows = path(process.out[0][0].toString()).readLines().drop(1)
                 .collect { l -> [SV_COLUMNS, l.split('\t', -1) as List].transpose().collectEntries() }
-            // ITGB7--MYC (lowercase Sample, still matched) has ZR-score 0.03
+            // ITGB7--MYC (lowercase Sample, still matched) has 572 junction reads
             assert rows.size() == 1
             def alk = rows[0]
             assert alk.Sample_Id == '23bm004967_1000'

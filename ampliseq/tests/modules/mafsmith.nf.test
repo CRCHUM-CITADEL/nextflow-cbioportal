@@ -172,6 +172,7 @@ nextflow_process {
             assert phasing('1600') == ['TRANS', '1500', 'NA', "${p1500};${p1503}"]
             assert phasing('1700') == ['NA', 'NA', 'NA', 'NA'] : "alone in its phase set"
             assert phasing('1800') == ['NA', 'NA', 'NA', 'NA'] : "unphased 0/1"
+            assert ['1500', '1503', '1600', '1700'].collect { at(it)[col('Phasing.New_Protein_Group')] } == ['true', 'true', 'false', 'NA']
         }
     }
 

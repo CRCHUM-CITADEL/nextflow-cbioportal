@@ -1,0 +1,53 @@
+nextflow_process {
+
+    name "Test FILTER_SAMPLES"
+    script "modules/local/filter_samples/main.nf"
+    process "FILTER_SAMPLES"
+    tag "module"
+
+    // Screening file: drops the fusions of No_supporting_reads samples from data_sv.txt
+    test("Drops rows of the listed samples, found by column name") {
+
+        when {
+            params { outdir = "$outputDir" }
+            process {
+                """
+                file("${params.outdir}/sv_inputs").mkdirs()
+                file("${params.outdir}/sv_inputs/data_sv.txt").text =
+                    'Site1_Hugo_Symbol\\tSample_Id\\tSite2_Hugo_Symbol\\n' +
+                    'EML4\\tS1\\tALK\\n' +
+                    'CD74\\tS2\\tROS1\\n'
+                input[0] = file("${params.outdir}/sv_inputs/data_sv.txt")
+                input[1] = ['S2']
+                input[2] = 'Sample_Id'
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            assert path(process.out[0][0].toString()).readLines() == ['Site1_Hugo_Symbol\tSample_Id\tSite2_Hugo_Symbol', 'EML4\tS1\tALK']
+        }
+    }
+
+    test("Keeps everything when the list is empty") {
+
+        when {
+            params { outdir = "$outputDir" }
+            process {
+                """
+                file("${params.outdir}/sv_inputs").mkdirs()
+                file("${params.outdir}/sv_inputs/data_sv.txt").text = 'Sample_Id\\tSite1_Hugo_Symbol\\nS1\\tEML4\\n'
+                input[0] = file("${params.outdir}/sv_inputs/data_sv.txt")
+                input[1] = []
+                input[2] = 'Sample_Id'
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            assert path(process.out[0][0].toString()).readLines().size() == 2
+        }
+    }
+}

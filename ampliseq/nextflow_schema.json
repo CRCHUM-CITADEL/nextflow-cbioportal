@@ -114,11 +114,6 @@
             "type": "string",
             "description": "Path to python-ampliseq Apptainer SIF image."
         },
-        "skip_mafsmith": {
-            "type": "boolean",
-            "default": false,
-            "description": "Skip mafsmith VCF to MAF conversion and use stub MAFs instead."
-        },
         "filter_tsv_variants": {
             "type": "boolean",
             "default": false,
@@ -128,11 +123,7 @@
             "type": "string",
             "format": "file-path",
             "exists": true,
-            "description": "Cohort-wide fusion-metrics TSV ('###' preamble, then a #Sample header). When set it is the only fusion source; rows are matched to samples on #Sample. In filter mode, fusions with Junction Read Count >= sv_min_supporting_reads and ZR-score >= sv_min_zr_score are kept."
-        },
-        "sv_min_zr_score": {
-            "type": "number",
-            "description": "Fusion ZR-score threshold (fusion_metrics in filter mode only; fusions with ZR-score >= this are kept). Unset = no ZR-score filter."
+            "description": "Cohort-wide fusion-metrics TSV ('###' preamble, then a #Sample header). When set it is the only fusion source; rows are matched to samples on #Sample. In filter mode, fusions with Junction Read Count >= sv_min_supporting_reads are kept."
         },
         "filter_gnomad_af": {
             "type": "boolean",
@@ -159,16 +150,6 @@
             "default": "https://www.genomenexus.org",
             "description": "Genome Nexus base URL (GRCh37) used to fetch gnomAD frequencies for filter_gnomad_af."
         },
-        "filter_vaf": {
-            "type": "boolean",
-            "default": false,
-            "description": "Drop mutations whose VAF (t_alt_count / t_depth) is above max_vaf."
-        },
-        "max_vaf": {
-            "type": "number",
-            "default": 0.5,
-            "description": "VAF threshold for filter_vaf (rows with VAF > this are removed)."
-        },
         "gene_panel": {
             "type": "string",
             "format": "file-path",
@@ -179,26 +160,6 @@
             "type": "string",
             "default": "DDR2",
             "description": "Comma-separated genes whose mutations, CNAs and fusions (either partner) are always dropped, on the gene panel or not, and left out of the gene panel definitions. Empty = no exclusion."
-        },
-        "filter_cnv_depth": {
-            "type": "boolean",
-            "default": false,
-            "description": "Drop a sample's CNV calls unless cnv_min_depth_fraction of its Pisces variants have depth >= cnv_min_depth."
-        },
-        "cnv_min_depth": {
-            "type": "integer",
-            "default": 250,
-            "description": "Minimum variant depth for the CNV depth QC."
-        },
-        "cnv_min_depth_fraction": {
-            "type": "number",
-            "default": 0.95,
-            "description": "Fraction of variants that must reach cnv_min_depth for a sample's CNV calls to be kept."
-        },
-        "cnv_depth_pass_only": {
-            "type": "boolean",
-            "default": true,
-            "description": "Count only PASS records of the Pisces VCF in the CNV depth QC."
         },
         "screening_file": {
             "type": "string",
@@ -215,17 +176,6 @@
             "type": "string",
             "default": "No_supporting_reads_info,No_supporting_reads_for_fusion",
             "description": "Comma-separated screening reasons that drop a sample's fusions (sample left out of cases_sv.txt)."
-        },
-        "include_seg": {
-            "type": "boolean",
-            "default": false,
-            "description": "Write data_seg.txt and meta_seg.txt. cBioPortal derives Fraction Genome Altered from SEG data, so this is off by default."
-        },
-        "seg_mean_mode": {
-            "type": "string",
-            "default": "log2",
-            "enum": ["log2", "cn"],
-            "description": "seg.mean: 'log2' = log2(CN/2) with CN=2 segments kept; 'cn' = raw CN with CN=2 dropped."
         }
     }
 }

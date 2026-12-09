@@ -5,7 +5,6 @@ process WRITE_GENE_PANELS {
     input:
     path(gene_panel)
     path(linking_file)
-    val(sv_failed_ids)  // sample IDs whose fusions the screening file drops: structural_variants = NA (may be empty)
     val(study_id)
 
     output:
@@ -14,10 +13,9 @@ process WRITE_GENE_PANELS {
     path("gene_panels"),                emit: panels
 
     script:
-    def sv_failed = sv_failed_ids ? "--sv-failed ${sv_failed_ids.join(' ')}" : ''
     def exclude = params.exclude_genes && params.exclude_genes.toString() != 'null' ? params.exclude_genes.toString() : ''  // exclude_genes, '' = none
     """
-    write_gene_panels.py ${gene_panel} ${linking_file} "${study_id}" ${sv_failed} --exclude "${exclude}"
+    write_gene_panels.py ${gene_panel} ${linking_file} "${study_id}" --exclude "${exclude}"
     """
 
     stub:

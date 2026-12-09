@@ -3,7 +3,6 @@ process WRITE_CASE_LISTS {
 
     input:
     path(linking_file)
-    val(sv_failed_ids)  // sample IDs whose fusions the screening file drops: left out of the SV list (may be empty)
     val(study_id)
 
     output:
@@ -14,11 +13,8 @@ process WRITE_CASE_LISTS {
     mkdir -p case_lists
 
     IDS_TAB=\$(awk 'NR>1 {printf "%s\\t", \$2}' ${linking_file} | sed 's/\\t\$//')
-    SV_IDS_TAB=\$(awk -v failed="${sv_failed_ids.join(' ')}" '
-        BEGIN { n = split(failed, ids, " "); for (i = 1; i <= n; i++) skip[ids[i]] = 1 }
-        NR>1 && !(\$1 in skip) {printf "%s\\t", \$2}' ${linking_file} | sed 's/\\t\$//')
 
-    # case_list_category: cBioPortal's standard lists; screening fusion drops are left out of the SV list
+    # case_list_category: cBioPortal's standard lists; every sample is profiled for every type, screening fusion drops included
     write_list() {  # <file> <stable_id suffix> <category> <name> <description> <ids>
         {
             echo "cancer_study_identifier: ${study_id}"
@@ -31,7 +27,7 @@ process WRITE_CASE_LISTS {
     }
     write_list cases_sequenced.txt sequenced all_cases_with_mutation_data "Samples with mutation data" "All samples with mutation data in ${study_id}" "\${IDS_TAB}"
     write_list cases_cna.txt cna all_cases_with_cna_data "Samples with CNA data" "All samples with copy number alteration data in ${study_id}" "\${IDS_TAB}"
-    write_list cases_sv.txt sv all_cases_with_sv_data "Samples with SV data" "All samples with structural variant data in ${study_id}" "\${SV_IDS_TAB}"
+    write_list cases_sv.txt sv all_cases_with_sv_data "Samples with SV data" "All samples with structural variant data in ${study_id}" "\${IDS_TAB}"
     write_list cases_cnaseq.txt cnaseq all_cases_with_mutation_and_cna_data "Samples with mutation and CNA data" "All samples with both mutation and copy number alteration data in ${study_id}" "\${IDS_TAB}"
     """
 }

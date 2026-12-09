@@ -5,8 +5,8 @@ nextflow_process {
     process "WRITE_CASE_LISTS"
     tag "module"
 
-    // Screening fusion drops leave the SV list (not profiled); every other list has every sample
-    test("Screening fusion drops out of the SV list") {
+    // Every list has every sample: screening fusion drops are profiled for SV (no fusion), not left out
+    test("Every sample is in every case list") {
 
         when {
             params { outdir = "$outputDir" }
@@ -19,8 +19,7 @@ nextflow_process {
                     'A2\\tREAL_2\\tP2\\n' +
                     'A3\\tREAL_3\\tP3\\n'
                 input[0] = file("${params.outdir}/cl/linking.txt")
-                input[1] = ['A3']
-                input[2] = 'test_study'
+                input[1] = 'test_study'
                 """
             }
         }
@@ -32,7 +31,7 @@ nextflow_process {
             assert ids('cases_sequenced.txt') == 'REAL_1\tREAL_2\tREAL_3'
             assert ids('cases_cna.txt') == 'REAL_1\tREAL_2\tREAL_3'
             assert ids('cases_cnaseq.txt') == 'REAL_1\tREAL_2\tREAL_3'
-            assert ids('cases_sv.txt') == 'REAL_1\tREAL_2'
+            assert ids('cases_sv.txt') == 'REAL_1\tREAL_2\tREAL_3'
         }
     }
 }

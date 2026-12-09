@@ -14,7 +14,7 @@ ClinVar: exception to the gnomAD rule. A row above X is kept when ClinVar.CLNSIG
          or no ClinVar.CLNSIG column, gives no exception. Rows at or below X are kept
          whatever ClinVar says.
 
-Missing or non-numeric values (blank, '.') never remove a row. If no gnomAD column is in
+Missing or non-numeric values (blank, '.', na) never remove a row. If no gnomAD column is in
 the header, the filter is skipped with a warning.
 """
 import argparse

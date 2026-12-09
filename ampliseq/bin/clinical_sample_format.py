@@ -7,7 +7,7 @@ A linking deanon_sample_id `<X>_repN` (several runs of one sample, see FILTER_LI
 of the sample file row of <X>.
 
 --rna-quality adds an RNA_QUALITY column (screening file): `Bad` for the --rna-bad samples (samplesheet
-sample_id, mapped through the linking file's sample_id -> deanon_sample_id), `NA` for the rest.
+sample_id, mapped through the linking file's sample_id -> deanon_sample_id), `Good` for the rest.
 """
 
 import argparse
@@ -47,7 +47,7 @@ def add_rep_rows(df, linked_ids):
     return pd.concat([df] + extra, ignore_index=True) if extra else df
 
 
-RNA_HEADER = ["RNA quality", "Bad when RNA aligned reads were insufficient (screening file)", "STRING", "1", "RNA_QUALITY"]
+RNA_HEADER = ["RNA quality", "Bad when RNA aligned reads were insufficient (screening file), else Good", "STRING", "1", "RNA_QUALITY"]
 
 
 def main():
@@ -80,7 +80,7 @@ def main():
     })
     header = HEADER_LINES
     if args.rna_quality:
-        out["RNA_QUALITY"] = ["Bad" if s in rna_bad else "NA" for s in df["sample_id"]]
+        out["RNA_QUALITY"] = ["Bad" if s in rna_bad else "Good" for s in df["sample_id"]]
         header = [f"{line}\t{extra}" for line, extra in zip(HEADER_LINES, RNA_HEADER)]
 
     out_path = os.path.join(os.getcwd(), "data_clinical_sample.txt")

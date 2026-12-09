@@ -12,10 +12,10 @@ ignored), MAF-style start position and alt allele; only empty cells are filled.
 Phasing.Trans_Partners. A record is phased when the sample's GT is phased (`|`) with the alt on one
 haplotype only, and FORMAT/PS is set. Two MAF rows in the same chromosome + PS are CIS when their
 alts sit on the same haplotype, TRANS otherwise. Status is CIS if any partner is cis, else TRANS;
-NA when unphased, homozygous or alone in its phase set. Phasing.Fused_From lists the phased variants
-a same-codon fused record was built from (INFO FUSED_FROM, written by fuse_codon_variants.py), else NA.
-Phasing.New_Protein_Group comes from maf_phasing.py. Without --phasing every Phasing.* cell is NA, so the
-columns always exist.
+na when unphased, homozygous or alone in its phase set. Phasing.Fused_From lists the phased variants
+a same-codon fused record was built from (INFO FUSED_FROM, written by fuse_codon_variants.py), else na.
+Phasing.New_Protein_Group comes from maf_phasing.py. Without --phasing every Phasing.* cell is na, so the
+columns always exist. An AF that stays empty is written as na.
 
 Usage: maf_add_vcf_annotations.py <in.maf> <source.vcf[.gz]> <out.maf> [--phasing]
 """
@@ -24,7 +24,7 @@ import csv
 import gzip
 import sys
 
-from maf_phasing import EMPTY, PHASING, finalize, nochr, partner_label
+from maf_phasing import EMPTY, MISSING, PHASING, finalize, nochr, partner_label
 
 FILLABLE = ("dbSNP_RS", "Existing_variation", "CLIN_SIG", "AF")
 
@@ -108,9 +108,9 @@ def add_phasing(rows, hits, col):
             for j, hap in groups[(nochr(row[col["Chromosome"]]), hit["ps"])]:
                 if j != i:
                     (cis if hap == hit["hap"] else trans).append(partner_label(rows[j], col))
-        status = "CIS" if cis else "TRANS" if trans else "NA"
-        values = (status, hit["ps"] if status != "NA" else "NA", ";".join(cis) or "NA", ";".join(trans) or "NA",
-                  (hit or {}).get("fused") or "NA")
+        status = "CIS" if cis else "TRANS" if trans else MISSING
+        values = (status, hit["ps"] if status != MISSING else MISSING, ";".join(cis) or MISSING,
+                  ";".join(trans) or MISSING, (hit or {}).get("fused") or MISSING)
         for name, value in zip(("Phasing.Status", "Phasing.Set", "Phasing.Cis_Partners", "Phasing.Trans_Partners",
                                 "Phasing.Fused_From"), values):
             row[col[name]] = value
@@ -156,7 +156,7 @@ def main():
 
     if args.phasing:
         add_phasing(rows, hits, col)
-    _, phased, _, new_protein = finalize(header, rows)  # NA-fills (all NA without --phasing), New_Protein_Group
+    _, phased, _, new_protein = finalize(header, rows)  # na-fills Phasing.* (all na without --phasing) and AF, New_Protein_Group
 
     with open(maf_out, "w", newline="") as fh:
         writer = csv.writer(fh, delimiter="\t", lineterminator="\n")

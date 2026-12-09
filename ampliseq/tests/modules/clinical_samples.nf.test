@@ -30,7 +30,7 @@ nextflow_process {
             assert lines[2].endsWith('\tSTRING') && lines[3].endsWith('\t1')
             assert lines[4].endsWith('\tRNA_QUALITY')
             def rows = lines.drop(5).collect { it.split('\t', -1) }
-            assert rows.collectEntries { [(it[1]): it[-1]] } == ['REAL_001_01': 'NA', 'REAL_002_01': 'Bad']
+            assert rows.collectEntries { [(it[1]): it[-1]] } == ['REAL_001_01': 'Good', 'REAL_002_01': 'Bad']
         }
     }
 

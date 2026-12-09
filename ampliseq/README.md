@@ -108,22 +108,22 @@ Values equal to the threshold are kept, and a missing gnomAD value never drops a
 
 `--screening_file <file.csv>` applies the cohort sample-QC list (the combined CSV: `;`-separated, UTF-8 with or without BOM, columns `sample_id`, `exclude_reasons` (`|`-joined) and `rna_inconclusive`). The `status` column is ignored; what happens to a sample depends only on its reasons. A row's `sample_id` matches the sample folder name without its leading `NNNN_` (`23BM004967-1-A01-1`), the whole folder name or the samplesheet `sample_id`, ignoring case.
 
-| Screening entry                                                                                   | Effect                                                                                                                                 | Param (default)                   |
-| ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
-| Reason `repeat`, `low_target_coverage`, `QC_metrics_missing`, `QC_metrics_not_found` or `bad_rna` | Sample excluded: left out of every data file, the clinical files and the case lists                                                    | `--screening_exclude_reasons`     |
-| Reason `No_supporting_reads_info` or `No_supporting_reads_for_fusion`                             | The sample's fusions are dropped and it is left out of `cases_sv.txt` (`NA` for SV in the gene panel matrix): not profiled for fusions | `--screening_drop_fusion_reasons` |
-| `rna_inconclusive` = `yes`                                                                        | `RNA_QUALITY` = `Bad` in `data_clinical_sample.txt` (`NA` for the others)                                                              |                                   |
+| Screening entry                                                                                   | Effect                                                                                                                                                | Param (default)                   |
+| ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| Reason `repeat`, `low_target_coverage`, `QC_metrics_missing`, `QC_metrics_not_found` or `bad_rna` | Sample excluded: left out of every data file, the clinical files and the case lists                                                                   | `--screening_exclude_reasons`     |
+| Reason `No_supporting_reads_info` or `No_supporting_reads_for_fusion`                             | The sample's fusions are dropped, but it stays profiled for fusions (in `cases_sv.txt` and the gene panel matrix), so it counts as a sample with none | `--screening_drop_fusion_reasons` |
+| `rna_inconclusive` = `yes`                                                                        | `RNA_QUALITY` = `Bad` in `data_clinical_sample.txt` (`Good` for the others)                                                                           |                                   |
 
 Exclusion wins when a sample has both kinds of reasons. A reason in neither list gets a warning and is ignored. The decisions are written to `qc/screening.tsv`. Like the merged-data filters, screening applies to samples already in `--outdir`.
 
 #### Phasing
 
-`data_mutations.txt` always has these columns, shown in cBioPortal's mutation table (`namespaces: Phasing` in `meta_mutations.txt`). Every empty value is `NA`, so samples without a phased VCF are all `NA`:
+`data_mutations.txt` always has these columns, shown in cBioPortal's mutation table (`namespaces: Phasing` in `meta_mutations.txt`). Every empty value is `na` (lowercase: cBioPortal hides `NA`), so samples without a phased VCF are all `na`:
 
-- `Phasing.Status`: `CIS` when another mutation of the sample has its alt on the same haplotype of the same WhatsHap phase set, else `TRANS` when one has it on the other haplotype, else `NA` (unphased, homozygous, or alone in its phase set). CIS variants likely alter the same protein molecule; TRANS variants likely give separate altered proteins.
+- `Phasing.Status`: `CIS` when another mutation of the sample has its alt on the same haplotype of the same WhatsHap phase set, else `TRANS` when one has it on the other haplotype, else `na` (unphased, homozygous, or alone in its phase set). CIS variants likely alter the same protein molecule; TRANS variants likely give separate altered proteins.
 - `Phasing.Set`: the phase set (`PS`).
-- `Phasing.Cis_Partners` / `Phasing.Trans_Partners`: the partner mutations (`GENE p.X123Y`, or `chr:pos ref>alt`), `;`-separated, `NA` when none.
-- `Phasing.New_Protein_Group`: `true` when the mutation and a CIS partner both change the protein (`HGVSp_Short` set, not synonymous) of the same gene, so one protein molecule carries both changes; `false` for other phased mutations; `NA` when `Phasing.Status` is `NA`.
+- `Phasing.Cis_Partners` / `Phasing.Trans_Partners`: the partner mutations (`GENE p.X123Y`, or `chr:pos ref>alt`), `;`-separated, `na` when none.
+- `Phasing.New_Protein_Group`: `true` when the mutation and a CIS partner both change the protein (`HGVSp_Short` set, not synonymous) of the same gene, so one protein molecule carries both changes; `false` for other phased mutations; `na` when `Phasing.Status` is `na`.
 
 Only partners still in `data_mutations.txt` are listed: one dropped by a filter (e.g. gnomAD) is removed, and `Phasing.Status` is recomputed from what is left. Samples already in `--outdir` are not re-phased: delete `{outdir}/samples/<id>/<id>_mutations.txt` to phase them.
 
@@ -132,7 +132,7 @@ Only partners still in `data_mutations.txt` are listed: one dropped by a filter 
 A fused VCF holds the phased VCF's variants with some cis variants fused into one multi-base substitution and annotated by SnpEff. A fusion is used only when all its changed bases are in **one codon**, so that it describes a single amino-acid change:
 
 - The codon is read from SnpEff's `HGVS.c` (`c.A_B`). Every protein-coding transcript in which the fusion lies in the coding sequence must put `A` and `B` in the same codon. Intronic and UTR annotations are ignored. A fusion with no coding annotation, or one that crosses an exon boundary, fails.
-- **Same codon:** the fused record replaces its parts. Its annotation comes from fastVEP like every other mutation (SnpEff is only used for the codon test). Its `Phasing.Fused_From` column lists the parts (`chr:pos ref>alt`, `;`-separated); it is `NA` on other rows.
+- **Same codon:** the fused record replaces its parts. Its annotation comes from fastVEP like every other mutation (SnpEff is only used for the codon test). Its `Phasing.Fused_From` column lists the parts (`chr:pos ref>alt`, `;`-separated); it is `na` on other rows.
 - **Different codons** (e.g. SMO `c.1371_1372`, codons 457/458): the fusion is dropped, and its parts from the phased VCF are kept as separate mutations.
 - A variant present in both VCFs, for example an MNV that Pisces called itself, is left as it is.
 - If a fusion fails the test but the phased VCF does not hold its parts, it is kept, with a warning.
@@ -173,7 +173,7 @@ With `--filter_gnomad_af true`, the pipeline looks up each mutation in [Genome N
 - `gnomAD.AF_max`: the highest of the total and the eight ancestry frequencies (afr, amr, asj, eas, fin, nfe, oth, sas), exomes and genomes taken apart; `gnomAD.AF_max_pop` says which one, e.g. `exome_nfe`
 - `ClinVar.CLNSIG` (e.g. `Pathogenic/Likely_pathogenic`) and `ClinVar.CLNSIGCONF` (the breakdown of a conflicting call, e.g. `Pathogenic(3)|Uncertain_significance(1)`)
 
-The `gnomAD.*` and `ClinVar.*` columns also appear in the cBioPortal mutation table.
+The `gnomAD.*` and `ClinVar.*` columns also appear in the cBioPortal mutation table. A variant gnomAD or ClinVar has never seen gets `na` (as does an empty `AF`), so cBioPortal shows it rather than a blank.
 
 - **gnomAD:** a mutation is dropped when `gnomAD.AF_max` is above `--max_gnomad_af` (0.01), so one ancestry above the threshold is enough. A mutation at or below the threshold, or one gnomAD has never seen, is always kept. Use `--gnomad_af_columns gnomAD.AF` for the previous combined-total rule.
 - **ClinVar exception:** a mutation above the threshold is still kept when its ClinVar classification includes one of `--clinvar_keep_classes` (default `Pathogenic,Likely_pathogenic`; `Pathogenic/Likely_pathogenic` and `Pathogenic, low penetrance` count). A conflicting call counts when its breakdown lists one of them, even next to benign entries. A mutation ClinVar has never seen gets no exception. Set `--clinvar_keep_classes ''` to filter on gnomAD alone.

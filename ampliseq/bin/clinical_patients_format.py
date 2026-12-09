@@ -35,6 +35,17 @@ def main():
         linking          = pd.read_csv(sys.argv[2], sep="\t", dtype=str)
         allowed_patients = set(linking["deanon_patient_id"])
         df = df[df["patient_id"].isin(allowed_patients)]
+        # cBioPortal shows every patient attribute (MoH ID included) as NA for a patient with no row here
+        absent = sorted(allowed_patients - set(df["patient_id"]))
+        if absent:
+            print(f"WARNING: {len(absent)}/{len(allowed_patients)} linking-file patients are not in the patient file "
+                  f"(all their patient attributes will be NA): {', '.join(absent[:10])}"
+                  f"{' ...' if len(absent) > 10 else ''}", file=sys.stderr)
+
+    no_moh = df["moh_id"].isna() | df["moh_id"].str.strip().isin(["", "NA", "Unknown"])
+    if no_moh.any():
+        print(f"WARNING: {no_moh.sum()}/{len(df)} patients have an empty or NA moh_id in the patient file",
+              file=sys.stderr)
 
     out = pd.DataFrame({
         "PATIENT_ID":       df["patient_id"],

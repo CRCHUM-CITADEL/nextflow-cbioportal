@@ -50,11 +50,11 @@ def test_cis_trans_and_unphased(tmp_path):
     ])
     assert phasing(rows[0]) == ["CIS", "100", "G p.A2V", "chr7:150 G>A"]
     assert phasing(rows[1]) == ["CIS", "100", "G p.A1V", "chr7:150 G>A"]
-    assert phasing(rows[2]) == ["TRANS", "100", "NA", "G p.A1V;G p.A2V"]
+    assert phasing(rows[2]) == ["TRANS", "100", "na", "G p.A1V;G p.A2V"]
     assert [r["Phasing.New_Protein_Group"] for r in rows[:3]] == ["true", "true", "false"]
     for r in rows[3:]:
-        assert phasing(r) == ["NA", "NA", "NA", "NA"], r
-        assert r["Phasing.New_Protein_Group"] == "NA"
+        assert phasing(r) == ["na", "na", "na", "na"], r
+        assert r["Phasing.New_Protein_Group"] == "na"
 
 
 def test_deletion_matched_at_maf_start(tmp_path):
@@ -65,21 +65,21 @@ def test_deletion_matched_at_maf_start(tmp_path):
         ("G", "1", "100", "A", "T", "p.A1V"),
         ("G", "1", "111", "T", "-", "p.D2fs"),
     ])
-    assert phasing(rows[0]) == ["TRANS", "90", "NA", "G p.D2fs"]
-    assert phasing(rows[1]) == ["TRANS", "90", "NA", "G p.A1V"]
+    assert phasing(rows[0]) == ["TRANS", "90", "na", "G p.D2fs"]
+    assert phasing(rows[1]) == ["TRANS", "90", "na", "G p.A1V"]
 
 
 def test_multiallelic_alts_on_opposite_haplotypes(tmp_path):
     rows = run(tmp_path, [("1", 100, "A", "T,G", "GT:PS", "1|2:100")],
                [("G", "1", "100", "A", "T", "p.A1V"), ("G", "1", "100", "A", "G", "p.A1G")])
-    assert phasing(rows[0]) == ["TRANS", "100", "NA", "G p.A1G"]
+    assert phasing(rows[0]) == ["TRANS", "100", "na", "G p.A1G"]
 
 
 def test_phasing_columns_all_na_without_the_flag(tmp_path):
     rows = run(tmp_path, [("1", 100, "A", "T", "GT:PS", "0|1:100"), ("1", 102, "C", "G", "GT:PS", "0|1:100")],
                [("G", "1", "100", "A", "T", "p.A1V"), ("G", "1", "102", "C", "G", "p.A2V")], phasing=False)
     for r in rows:
-        assert phasing(r) + [r["Phasing.Fused_From"], r["Phasing.New_Protein_Group"]] == ["NA"] * 6
+        assert phasing(r) + [r["Phasing.Fused_From"], r["Phasing.New_Protein_Group"]] == ["na"] * 6
 
 
 def test_fused_from_lists_the_parts_of_a_same_codon_fusion(tmp_path):
@@ -91,8 +91,8 @@ def test_fused_from_lists_the_parts_of_a_same_codon_fusion(tmp_path):
         ("G", "chr1", "1100", "T", "C", "p.L35P"),
     ])
     assert rows[0]["Phasing.Fused_From"] == "chr1:1001 C>T;chr1:1002 G>A"
-    assert phasing(rows[0]) == ["TRANS", "100", "NA", "G p.L35P"]
-    assert rows[1]["Phasing.Fused_From"] == "NA"
+    assert phasing(rows[0]) == ["TRANS", "100", "na", "G p.L35P"]
+    assert rows[1]["Phasing.Fused_From"] == "na"
 
 
 FIN_COLS = ["Hugo_Symbol", "Tumor_Sample_Barcode", "Chromosome", "Start_Position", "Reference_Allele",
@@ -115,7 +115,7 @@ def test_finalize_adds_missing_columns_and_fills_empty_cells(tmp_path):
         ("G", "S2", "chr1", "100", "A", "T", "p.A1V", "CIS", "90", "G p.A2V", "NA", "NA"),
         ("G", "S2", "chr1", "102", "C", "G", "p.A2V", "CIS", "90", "G p.A1V", "NA", "NA"),
     ])
-    assert [rows[0][c] for c in PHASING + ["Phasing.Fused_From", "Phasing.New_Protein_Group"]] == ["NA"] * 6
+    assert [rows[0][c] for c in PHASING + ["Phasing.Fused_From", "Phasing.New_Protein_Group"]] == ["na"] * 6
     assert [r["Phasing.New_Protein_Group"] for r in rows[1:]] == ["true", "true"]
 
 
@@ -127,11 +127,11 @@ def test_finalize_drops_partners_no_longer_in_the_maf(tmp_path):
         ("G", "S1", "chr1", "200", "C", "T", "p.Q9X", "CIS", "190", "G p.Q8X", "NA"),
         ("G", "S2", "chr1", "102", "C", "G", "p.A2V", "CIS", "90", "G p.A1V", "NA"),  # other sample
     ])
-    assert phasing(rows[0]) == ["TRANS", "90", "NA", "G p.R5W"]
-    assert phasing(rows[1]) == ["TRANS", "90", "NA", "G p.A1V"]
-    assert phasing(rows[2]) == ["NA", "NA", "NA", "NA"]
-    assert phasing(rows[3]) == ["NA", "NA", "NA", "NA"]
-    assert [r["Phasing.New_Protein_Group"] for r in rows] == ["false", "false", "NA", "NA"]
+    assert phasing(rows[0]) == ["TRANS", "90", "na", "G p.R5W"]
+    assert phasing(rows[1]) == ["TRANS", "90", "na", "G p.A1V"]
+    assert phasing(rows[2]) == ["na", "na", "na", "na"]
+    assert phasing(rows[3]) == ["na", "na", "na", "na"]
+    assert [r["Phasing.New_Protein_Group"] for r in rows] == ["false", "false", "na", "na"]
 
 
 def test_new_protein_group_needs_two_protein_changes_in_one_gene(tmp_path):

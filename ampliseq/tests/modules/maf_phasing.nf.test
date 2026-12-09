@@ -6,7 +6,8 @@ nextflow_process {
     tag "module"
 
     // S1 was merged from a cached unphased file (no Phasing.* cells); S2's p.A2V partner was filtered out
-    test("NA-fills Phasing columns, drops missing partners and flags new protein groups") {
+    // Empty/NA cells become na (cBioPortal hides NA); AF/gnomAD/ClinVar too, other columns untouched
+    test("na-fills Phasing/AF/gnomAD/ClinVar columns, drops missing partners and flags new protein groups") {
 
         when {
             params { outdir = "$outputDir" }
@@ -14,11 +15,11 @@ nextflow_process {
                 """
                 file("${params.outdir}/phasing_inputs").mkdirs()
                 file("${params.outdir}/phasing_inputs/data_mutations.txt").text =
-                    'Hugo_Symbol\\tTumor_Sample_Barcode\\tChromosome\\tStart_Position\\tReference_Allele\\tTumor_Seq_Allele2\\tHGVSp_Short\\tPhasing.Status\\tPhasing.Set\\tPhasing.Cis_Partners\\tPhasing.Trans_Partners\\n' +
-                    'G\\tS1\\tchr1\\t100\\tA\\tT\\tp.A1V\\t\\t\\t\\t\\n' +
-                    'G\\tS2\\tchr1\\t100\\tA\\tT\\tp.A1V\\tCIS\\t90\\tG p.A2V;G p.A3L\\tNA\\n' +
-                    'G\\tS2\\tchr1\\t106\\tC\\tA\\tp.A3L\\tCIS\\t90\\tG p.A1V;G p.A2V\\tNA\\n' +
-                    'G\\tS2\\tchr1\\t200\\tC\\tT\\tp.Q9X\\tCIS\\t190\\tG p.Q8X\\tNA\\n'
+                    'Hugo_Symbol\\tTumor_Sample_Barcode\\tChromosome\\tStart_Position\\tReference_Allele\\tTumor_Seq_Allele2\\tHGVSp_Short\\tPhasing.Status\\tPhasing.Set\\tPhasing.Cis_Partners\\tPhasing.Trans_Partners\\tAF\\tgnomAD.AF\\tClinVar.CLNSIG\\tCLIN_SIG\\n' +
+                    'G\\tS1\\tchr1\\t100\\tA\\tT\\tp.A1V\\t\\t\\t\\t\\t\\tNA\\t\\t\\n' +
+                    'G\\tS2\\tchr1\\t100\\tA\\tT\\tp.A1V\\tCIS\\t90\\tG p.A2V;G p.A3L\\tNA\\t0.01\\t0.02\\tBenign\\tbenign\\n' +
+                    'G\\tS2\\tchr1\\t106\\tC\\tA\\tp.A3L\\tCIS\\t90\\tG p.A1V;G p.A2V\\tNA\\t.\\tna\\t\\t\\n' +
+                    'G\\tS2\\tchr1\\t200\\tC\\tT\\tp.Q9X\\tCIS\\t190\\tG p.Q8X\\tNA\\t\\t\\t\\t\\n'
                 input[0] = file("${params.outdir}/phasing_inputs/data_mutations.txt")
                 """
             }
@@ -33,10 +34,15 @@ nextflow_process {
                         'Phasing.Fused_From', 'Phasing.New_Protein_Group']
             def get = { r -> cols.collect { r[header.indexOf(it)] } }
             assert header.containsAll(cols)
-            assert get(rows[0]) == ['NA'] * 6
-            assert get(rows[1]) == ['CIS', '90', 'G p.A3L', 'NA', 'NA', 'true']
-            assert get(rows[2]) == ['CIS', '90', 'G p.A1V', 'NA', 'NA', 'true']
-            assert get(rows[3]) == ['NA'] * 6
+            assert get(rows[0]) == ['na'] * 6
+            assert get(rows[1]) == ['CIS', '90', 'G p.A3L', 'na', 'na', 'true']
+            assert get(rows[2]) == ['CIS', '90', 'G p.A1V', 'na', 'na', 'true']
+            assert get(rows[3]) == ['na'] * 6
+            def ann = { r -> ['AF', 'gnomAD.AF', 'ClinVar.CLNSIG', 'CLIN_SIG'].collect { r[header.indexOf(it)] } }
+            assert ann(rows[0]) == ['na', 'na', 'na', '']
+            assert ann(rows[1]) == ['0.01', '0.02', 'Benign', 'benign']
+            assert ann(rows[2]) == ['na', 'na', 'na', '']
+            assert ann(rows[3]) == ['na', 'na', 'na', '']
         }
     }
 }

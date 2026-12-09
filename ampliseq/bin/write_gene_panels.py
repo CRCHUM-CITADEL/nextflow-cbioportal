@@ -2,8 +2,7 @@
 """
 Write cBioPortal gene panel files from the pipeline's gene panel TSV (see filter_gene_panel.py).
 
-Usage: write_gene_panels.py <gene_panel.tsv> <linking_file> <study_id> [--sv-failed ID ...]
-                            [--exclude G1,G2]
+Usage: write_gene_panels.py <gene_panel.tsv> <linking_file> <study_id> [--exclude G1,G2]
 
 Writes to the current directory:
   gene_panels/gene_panel_<study_id>_<type>.txt  panel definitions (stable_id, description,
@@ -13,8 +12,8 @@ Writes to the current directory:
   meta_gene_panel_matrix.txt
 
 The matrix marks every sample as profiled with the panel, so cBioPortal's frequency denominator
-is the whole cohort instead of only the samples with data. Samples whose fusions the screening
-file drops (--sv-failed, anonymised sample_id) get NA for structural_variants, as in cases_sv.txt.
+is the whole cohort instead of only the samples with data. Samples whose fusions a filter or the
+screening file drops are still profiled: no fusion found, not unknown.
 Genes in --exclude (exclude_genes, dropped from the data) are left out of every panel.
 """
 
@@ -36,7 +35,6 @@ def main():
     parser.add_argument("gene_panel")
     parser.add_argument("linking_file")
     parser.add_argument("study_id")
-    parser.add_argument("--sv-failed", nargs="*", default=[])
     parser.add_argument("--exclude", default="")
     args = parser.parse_args()
 
@@ -56,22 +54,18 @@ def main():
             fh.write(f"description: {args.study_id} panel for {label} ({len(genes)} genes)\n")
             fh.write("gene_list:\t" + "\t".join(genes) + "\n")
 
-    sv_failed = set(args.sv_failed)
     samples = []
     with open(args.linking_file) as fh:
         next(fh, None)
         for line in fh:
             cols = line.rstrip("\r\n").split("\t")
             if len(cols) >= 2 and cols[1].strip():
-                samples.append((cols[0].strip(), cols[1].strip()))
+                samples.append(cols[1].strip())
 
     with open("data_gene_panel_matrix.txt", "w") as fh:
         fh.write("SAMPLE_ID\t" + "\t".join(p for p, _ in PROFILES.values()) + "\n")
-        for anon_id, sample_id in samples:
-            row = [sample_id]
-            for t in PROFILES:
-                row.append("NA" if t == "sv" and anon_id in sv_failed else panel_ids[t])
-            fh.write("\t".join(row) + "\n")
+        for sample_id in samples:
+            fh.write("\t".join([sample_id] + [panel_ids[t] for t in PROFILES]) + "\n")
 
     with open("meta_gene_panel_matrix.txt", "w") as fh:
         fh.write(
@@ -81,8 +75,7 @@ def main():
             "data_filename: data_gene_panel_matrix.txt\n"
         )
 
-    ids = {a for a, _ in samples}
-    print(f"gene panel matrix: {len(samples)} samples, {len(sv_failed & ids)} with structural_variants = NA")
+    print(f"gene panel matrix: {len(samples)} samples, all profiled for every type")
 
 
 if __name__ == "__main__":

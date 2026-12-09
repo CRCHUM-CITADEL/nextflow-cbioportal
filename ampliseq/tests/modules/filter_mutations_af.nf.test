@@ -112,6 +112,7 @@ nextflow_process {
                     'RARE_BENIGN\\t0.001\\tBenign\\t\\n' +
                     'AT_THRESHOLD\\t0.01\\t\\t\\n' +
                     'NOT_IN_GNOMAD\\t\\t\\t\\n' +
+                    'NA_GNOMAD\\tna\\tna\\tna\\n' +
                     'P\\t0.2\\tPathogenic\\t\\n' +
                     'LP\\t0.2\\tLikely_pathogenic\\t\\n' +
                     'P_LP\\t0.2\\tPathogenic/Likely_pathogenic\\t\\n' +
@@ -120,7 +121,8 @@ nextflow_process {
                     'CONF_B\\t0.2\\tConflicting_classifications_of_pathogenicity\\tBenign(2)|Uncertain_significance(1)\\n' +
                     'VUS\\t0.2\\tUncertain_significance\\t\\n' +
                     'BENIGN\\t0.2\\tBenign\\t\\n' +
-                    'NOT_IN_CLINVAR\\t0.2\\t\\t\\n'
+                    'NOT_IN_CLINVAR\\t0.2\\t\\t\\n' +
+                    'NA_CLINVAR\\t0.2\\tna\\tna\\n'
                 input[0] = file("${params.outdir}/af_inputs/data_mutations.txt")
                 """
             }
@@ -129,7 +131,7 @@ nextflow_process {
         then {
             assert process.success
             def kept = path(process.out[0][0].toString()).readLines().drop(1).collect { it.split('\t')[0] }
-            assert kept == ['RARE_BENIGN', 'AT_THRESHOLD', 'NOT_IN_GNOMAD', 'P', 'LP', 'P_LP', 'P_LOW_PEN', 'CONF_P']
+            assert kept == ['RARE_BENIGN', 'AT_THRESHOLD', 'NOT_IN_GNOMAD', 'NA_GNOMAD', 'P', 'LP', 'P_LP', 'P_LOW_PEN', 'CONF_P']
         }
     }
 

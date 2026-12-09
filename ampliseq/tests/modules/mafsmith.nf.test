@@ -169,10 +169,10 @@ nextflow_process {
             def p1600 = "TESTG ${at('1600')[col('HGVSp_Short')]}"
             assert phasing('1500') == ['CIS', '1500', p1503, p1600]
             assert phasing('1503') == ['CIS', '1500', p1500, p1600]
-            assert phasing('1600') == ['TRANS', '1500', 'NA', "${p1500};${p1503}"]
-            assert phasing('1700') == ['NA', 'NA', 'NA', 'NA'] : "alone in its phase set"
-            assert phasing('1800') == ['NA', 'NA', 'NA', 'NA'] : "unphased 0/1"
-            assert ['1500', '1503', '1600', '1700'].collect { at(it)[col('Phasing.New_Protein_Group')] } == ['true', 'true', 'false', 'NA']
+            assert phasing('1600') == ['TRANS', '1500', 'na', "${p1500};${p1503}"]
+            assert phasing('1700') == ['na', 'na', 'na', 'na'] : "alone in its phase set"
+            assert phasing('1800') == ['na', 'na', 'na', 'na'] : "unphased 0/1"
+            assert ['1500', '1503', '1600', '1700'].collect { at(it)[col('Phasing.New_Protein_Group')] } == ['true', 'true', 'false', 'na']
         }
     }
 
@@ -210,7 +210,7 @@ nextflow_process {
             assert at('1502')[col('Tumor_Seq_Allele2')] == 'TA'
             assert at('1502')[col('HGVSp_Short')] == 'p.W134L'
             assert at('1502')[col('Phasing.Fused_From')] == 'chr1:1502 G>T;chr1:1503 G>A'
-            assert at('1500')[col('Phasing.Fused_From')] == 'NA'
+            assert at('1500')[col('Phasing.Fused_From')] == 'na'
             assert at('1500')[col('Phasing.Cis_Partners')] == 'TESTG p.W134L'
         }
     }

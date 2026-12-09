@@ -13,7 +13,6 @@ workflow STUDY_METADATA {
     ch_sample_file    // channel: sample file path
     ch_orig_linking   // value channel: original filtered linking file (real IDs)
     ch_output_linking // value channel: linking file for output IDs (anon or orig)
-    ch_sv_failed      // channel: list of sample IDs whose fusions the screening file drops
     ch_rna_bad        // channel: list of sample IDs with bad RNA quality (screening file)
     study_id          // val: study ID string
 
@@ -31,7 +30,7 @@ workflow STUDY_METADATA {
         ch_clinical_sample  = CLINICAL_SAMPLES.out
     }
 
-    WRITE_CASE_LISTS(ch_output_linking, ch_sv_failed, study_id)
+    WRITE_CASE_LISTS(ch_output_linking, study_id)
     WRITE_META(study_id)
 
     // Gene panel matrix: every sample profiled with the panel, so frequencies use the whole cohort
@@ -39,7 +38,7 @@ workflow STUDY_METADATA {
     ch_panel_data  = Channel.empty()
     ch_gene_panels = Channel.value([])
     if (params.gene_panel && params.gene_panel.toString() != 'null') {
-        WRITE_GENE_PANELS(file(params.gene_panel, checkIfExists: true), ch_output_linking, ch_sv_failed, study_id)
+        WRITE_GENE_PANELS(file(params.gene_panel, checkIfExists: true), ch_output_linking, study_id)
         ch_meta_files  = WRITE_META.out.mix(WRITE_GENE_PANELS.out.meta).collect()
         ch_panel_data  = WRITE_GENE_PANELS.out.matrix
         ch_gene_panels = WRITE_GENE_PANELS.out.panels

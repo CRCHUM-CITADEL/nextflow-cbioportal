@@ -17,7 +17,7 @@ Writes (overwriting any existing values) these columns:
   ClinVar.CLNSIG      ClinVar clinicalSignificance, e.g. Pathogenic/Likely_pathogenic
   ClinVar.CLNSIGCONF  the breakdown of a conflicting call, e.g. Pathogenic(3)|Benign(1)
 A frequency missing from the response is computed from AC / AN, as cBioPortal does.
-A variant gnomAD (or ClinVar) has never seen gets empty cells.
+A variant gnomAD (or ClinVar) has never seen gets `na` (cBioPortal hides empty and NA cells).
 
 Genome Nexus sometimes answers without its gnomAD block, with no error, sometimes for the
 same variant several times running (ALK rs1670283 at AF 0.998 passed the filter after three
@@ -43,6 +43,7 @@ POPULATIONS = ('afr', 'amr', 'asj', 'eas', 'fin', 'nfe', 'oth', 'sas')
 NEEDED = ('Chromosome', 'Start_Position', 'End_Position', 'Reference_Allele', 'Tumor_Seq_Allele2')
 RETRY_BATCH_SIZES = (50, 20, 10)  # smaller batches on later passes; the last size repeats
 NO_ANSWER = ({}, {})
+MISSING = 'na'  # shown by cBioPortal, unlike '' and NA
 
 
 def genome_nexus_chrom(chrom):
@@ -223,7 +224,7 @@ def main():
         if any(values[:4]):
             found += 1
         for name, value in zip(NEW_COLUMNS, values):
-            row[col[name]] = value
+            row[col[name]] = value or MISSING
 
     with open(args.out, 'w') as out:
         out.write('\t'.join(header) + '\n')

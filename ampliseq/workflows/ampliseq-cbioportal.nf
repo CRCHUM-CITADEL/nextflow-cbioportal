@@ -167,7 +167,6 @@ workflow AMPLISEQ_CBIOPORTAL {
         Channel.fromPath(params.sample_file),
         ch_filtered_linking,
         ch_output_linking,
-        ch_screen_drop_sv,
         ch_screen_rna_bad,
         params.study_id
     )

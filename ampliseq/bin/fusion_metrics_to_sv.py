@@ -3,7 +3,7 @@
 Format one sample's fusions from the cohort-wide fusion-metrics TSV into data_sv.txt (cBioPortal SV
 format, full column set from cbio_sv.SV_COLUMNS).
 Usage: python3 fusion_metrics_to_sv.py <metrics_tsv> <sample_id> [--sample-folder NAME]
-                                        [--min-junction-reads N] [--min-zr-score Z]
+                                        [--min-junction-reads N]
 
 Layout: `###` preamble lines, then a `#Sample` header line (#Sample, Source, File extension(s), Fusion,
 GeneA, GeneB, ExonA, ExonB, Transcript_idA, Transcript_idB, BreakpointA, BreakpointB, Junction Read Count,
@@ -18,7 +18,7 @@ Genes: GeneA/GeneB, unless one is empty or an Ensembl placeholder (`ENSG00000000
 from `Fusion` (`GENEA--GENEB`, GeneA at BreakpointA).
 
 Filter mode: keep a fusion when `Junction Read Count >= N` (reads across the breakpoint, the fusion's own
-support) and `ZR-score >= Z`; a non-numeric value fails the filter. Junction Read Count is written as
+support); a non-numeric value fails the filter. Junction Read Count is written as
 Tumor_Variant_Count and ZR-score as FusionMetrics.ZR_score. Every other metric is ignored; Total Reads is the sample's library size, the same for
 every fusion of a sample, so it says nothing about one fusion.
 """
@@ -31,6 +31,7 @@ import sys
 import pandas as pd
 
 from cbio_sv import NCBI_BUILD, sv_length, strip_chr, write_rows
+from sample_ids import sample_keys
 
 BREAKPOINT = re.compile(r"^(?:chr)?([0-9XYMT]+):(\d+)", re.IGNORECASE)
 ENSEMBL_ID = re.compile(r"^ENS[A-Z]*G\d+", re.IGNORECASE)
@@ -74,14 +75,6 @@ def region_number(value):
     return clean(value) if clean(value).isdigit() else ""
 
 
-def sample_keys(sample_id, folder):
-    """Uppercased names a row's Sample may carry: sample_id, folder, folder without its digits_ prefix."""
-    keys = [sample_id]
-    if folder:
-        keys += [folder, re.sub(r"^\d+_", "", folder)]
-    return {k.strip().upper() for k in keys if k and k.strip()}
-
-
 def genes(row):
     """(gene A, gene B): the Gene columns, or `Fusion` split on `--` when either is missing or an Ensembl ID."""
     gene1, gene2 = clean(row["GeneA"]), clean(row["GeneB"])
@@ -100,7 +93,6 @@ def main():
     parser.add_argument("sample_id")
     parser.add_argument("--sample-folder", default="")
     parser.add_argument("--min-junction-reads", type=float, default=None)
-    parser.add_argument("--min-zr-score", type=float, default=None)
     args = parser.parse_args()
     sample_id = args.sample_id
 
@@ -113,8 +105,6 @@ def main():
 
     if args.min_junction_reads is not None:
         df = df[pd.to_numeric(df["Junction Read Count"], errors="coerce") >= args.min_junction_reads]
-    if args.min_zr_score is not None:
-        df = df[pd.to_numeric(df["ZR-score"], errors="coerce") >= args.min_zr_score]
 
     rows = []
     for _, r in df.iterrows():

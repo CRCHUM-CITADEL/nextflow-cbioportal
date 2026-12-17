@@ -1,0 +1,6 @@
+##fileformat=VCFv4.2
+##FORMAT=<ID=PS,Number=1,Type=Integer,Description="Phase set identifier (WhatsHap)">
+##source=pisces
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	SAMPLE
+1	150000	.	A	T	50	PASS	.	GT:DP:PS	0|1:100:150000
+17	7571720	.	G	A	60	PASS	.	GT:DP:PS	0|1:80:7571720

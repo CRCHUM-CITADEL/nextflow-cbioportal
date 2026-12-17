@@ -8,7 +8,7 @@ Usage: filter_mutations.py <maf> <analysis_export.tsv> <out_file> <min_depth> <m
 A TSV row counts as a region when:
   - Start and End are whole numbers,
   - Depth and VAF are numbers (CNV / fusion rows have N/A there and never count),
-  - Depth >= min_depth and VAF > min_vaf.
+  - Depth >= min_depth and VAF >= min_vaf.
 
 A MAF row is kept when its [Start_Position, End_Position] overlaps a region (inclusive) on
 the same chromosome. Chromosome names are compared without a 'chr' prefix. Columns are found
@@ -46,7 +46,7 @@ def read_regions(tsv_file, min_depth, min_vaf):
                 continue  # malformed row
             if not (NUMBER.match(depth) and NUMBER.match(vaf)):
                 continue  # N/A: CNV / fusion row
-            if float(depth) < min_depth or float(vaf) <= min_vaf:
+            if float(depth) < min_depth or float(vaf) < min_vaf:
                 continue  # fails QC
 
             chrom = no_chr(fields[col['Chr']])
@@ -90,7 +90,7 @@ def main():
                 kept += 1
 
     print(f"filter_mutations: {kept}/{total} MAF rows overlap a TSV mutation row "
-          f"with Depth >= {sys.argv[4]} and VAF > {sys.argv[5]}", file=sys.stderr)
+          f"with Depth >= {sys.argv[4]} and VAF >= {sys.argv[5]}", file=sys.stderr)
 
 
 if __name__ == '__main__':

@@ -21,7 +21,7 @@ nextflow run "$PIPELINE_DIR/main.nf" \
 
 echo ""
 echo "--- Checking SAMPLE_001 per-sample outputs ---"
-for suffix in _sv.txt _cna.txt _seg.txt _mutations.txt; do
+for suffix in _sv.txt _cna.txt _mutations.txt; do
   FILE="$OUTDIR/samples/SAMPLE_001/SAMPLE_001$suffix"
   if [ -f "$FILE" ]; then
     echo "PASS: $FILE exists"
@@ -33,7 +33,7 @@ done
 
 echo ""
 echo "--- Checking merged outputs contain SAMPLE_001 ---"
-for data_file in data_sv.txt data_cna.txt data_mutations.txt data_seg.txt; do
+for data_file in data_sv.txt data_cna.txt data_mutations.txt; do
   FILE="$OUTDIR/$data_file"
   if [ -f "$FILE" ]; then
     echo "PASS: $FILE exists"
@@ -56,7 +56,7 @@ nextflow run "$PIPELINE_DIR/main.nf" \
 
 echo ""
 echo "--- Checking SAMPLE_002 per-sample outputs created ---"
-for suffix in _sv.txt _cna.txt _seg.txt _mutations.txt; do
+for suffix in _sv.txt _cna.txt _mutations.txt; do
   FILE="$OUTDIR/samples/SAMPLE_002/SAMPLE_002$suffix"
   if [ -f "$FILE" ]; then
     echo "PASS: $FILE exists"

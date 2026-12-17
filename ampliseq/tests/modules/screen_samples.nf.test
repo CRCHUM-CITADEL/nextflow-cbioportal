@@ -1,0 +1,47 @@
+nextflow_process {
+
+    name "Test SCREEN_SAMPLES"
+    script "modules/local/screen_samples/main.nf"
+    process "SCREEN_SAMPLES"
+    tag "module"
+    tag "screening"
+
+    // Screening IDs are the folder name without its digits_ prefix; the action follows the reasons,
+    // not the status column (No_supporting_reads_info only drops fusions)
+    test("Exclude, drop fusions and RNA tag per samplesheet sample") {
+
+        when {
+            params { outdir = "$outputDir" }
+            process {
+                """
+                file("${params.outdir}/scr").mkdirs()
+                file("${params.outdir}/scr/screening.csv").setText(
+                    '\\uFEFFsample_id;status;exclude_reasons;rna_inconclusive\\r\\n' +
+                    '23BM1-1-A01-1;EXCLUDE;repeat;\\r\\n' +
+                    '23BM2-1-A01-1;EXCLUDE;No_supporting_reads_info;yes\\r\\n' +
+                    '23BM3-1-A01-1;INCLUDE;;yes\\r\\n' +
+                    'NOT_IN_RUN-1;EXCLUDE;low_target_coverage;\\r\\n', 'UTF-8')
+                file("${params.outdir}/scr/samplesheet.csv").text =
+                    'group,subject_id,sample_id,folder_location\\n' +
+                    'G,23bm1,23bm1_1001,/data/G/1001_23BM1-1-A01-1\\n' +
+                    'G,23bm2,23bm2_1002,/data/G/1002_23BM2-1-A01-1\\n' +
+                    'G,23bm3,23bm3_1003,/data/G/1003_23BM3-1-A01-1\\n' +
+                    'G,23bm4,23bm4_1004,/data/G/1004_23BM4-1-A01-1\\n'
+                input[0] = file("${params.outdir}/scr/screening.csv")
+                input[1] = file("${params.outdir}/scr/samplesheet.csv")
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            assert path(process.out[0][0].toString()).readLines() == [
+                'sample_id\taction\trna_bad\treasons\tmatched_name',
+                '23bm1_1001\texclude\tfalse\trepeat\t23BM1-1-A01-1',
+                '23bm2_1002\tdrop_fusions\ttrue\tNo_supporting_reads_info\t23BM2-1-A01-1',
+                '23bm3_1003\tkeep\ttrue\t\t23BM3-1-A01-1',
+                '23bm4_1004\tkeep\tfalse\t\t',
+            ]
+        }
+    }
+}

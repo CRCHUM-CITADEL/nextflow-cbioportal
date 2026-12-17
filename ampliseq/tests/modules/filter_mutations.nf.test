@@ -89,7 +89,7 @@ nextflow_process {
     }
 
     // N/A Depth/VAF rows (CNV/fusion) must not act as match regions
-    test("Keeps only mutations matching a TSV row with Depth >= 250 and VAF > 0.03") {
+    test("Keeps only mutations matching a TSV row with Depth >= 250 and VAF >= 0.03") {
 
         when {
             params { outdir = "$outputDir" }
@@ -99,6 +99,7 @@ nextflow_process {
                 file("${params.outdir}/filter_inputs/s.maf").text = 'Hugo_Symbol\\tChromosome\\tStart_Position\\tEnd_Position\\n' +
                     'DEPTH_249\\tchr1\\t100\\t100\\n' +
                     'DEPTH_250\\tchr1\\t200\\t200\\n' +
+                    'VAF_0.029\\tchr1\\t250\\t250\\n' +
                     'VAF_0.03\\tchr1\\t300\\t300\\n' +
                     'VAF_0.031\\tchr1\\t400\\t400\\n' +
                     'IN_FUSION\\tchr6\\t120000000\\t120000000\\n' +
@@ -107,6 +108,7 @@ nextflow_process {
                     'Chr\\tStart\\tEnd\\tVariant Type\\tVariant Subtype\\tVAF\\tConfidence\\tDepth\\tCopy Number\\n' +
                     '1\\t100\\t100\\tSNP\\tSNP\\t0.20\\tHIGH\\t249\\tN/A\\n' +
                     '1\\t200\\t200\\tSNP\\tSNP\\t0.20\\tHIGH\\t250\\tN/A\\n' +
+                    '1\\t250\\t250\\tSNP\\tSNP\\t0.029\\tHIGH\\t1000\\tN/A\\n' +
                     '1\\t300\\t300\\tSNP\\tSNP\\t0.03\\tHIGH\\t1000\\tN/A\\n' +
                     '1\\t400\\t400\\tSNP\\tINDEL\\t0.031\\tLOW\\t1000\\tN/A\\n' +
                     '6\\t117710982\\t149784294\\tCNV\\tFUSION\\tN/A\\tMEDIUM\\tN/A\\tN/A\\n' +
@@ -120,7 +122,7 @@ nextflow_process {
         then {
             assert process.success
             def kept = path(process.out[0][0].toString()).readLines().drop(1).collect { it.split('\t')[0] }
-            assert kept == ['DEPTH_250', 'VAF_0.031']
+            assert kept == ['DEPTH_250', 'VAF_0.03', 'VAF_0.031']
         }
     }
 

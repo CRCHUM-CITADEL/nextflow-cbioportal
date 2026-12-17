@@ -1,2 +1,2 @@
-group,subject_id,sample_id,folder_location
-cohort_A,PATIENT_001,SAMPLE_001,assets/samples/SAMPLE_001
+group,subject_id,sample_id,folder_location,phased_vcf
+cohort_A,PATIENT_001,SAMPLE_001,assets/samples/SAMPLE_001,assets/phased/SAMPLE_001.pisces.phased.vcf

@@ -10,7 +10,7 @@ include { STUDY_METADATA     } from '../subworkflows/local/study_metadata/main'
 include { FILTER_LINKING     } from '../modules/local/filter_linking/main'
 include { BUILD_ANON_LINKING } from '../modules/local/build_anon_linking/main'
 include { PACKAGE_CBIOPORTAL } from '../modules/local/package_cbioportal/main'
-include { CNV_DEPTH_QC       } from '../modules/local/cnv_depth_qc/main'
+include { SCREEN_SAMPLES     } from '../modules/local/screen_samples/main'
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -26,9 +26,55 @@ workflow AMPLISEQ_CBIOPORTAL {
     main:
 
     // -------------------------------------------------------------------------
-    // Build per-sample channel: tuple(meta, tsv, sample_folder)
+    // Screening file: excluded samples leave the run entirely; others may lose
+    // their fusions or get an RNA quality tag (lists of samplesheet sample_ids)
     // -------------------------------------------------------------------------
-    ch_samples = ch_samplesheet
+    if (params.screening_file && params.screening_file.toString() != 'null') {
+        SCREEN_SAMPLES(file(params.screening_file, checkIfExists: true), file(params.input, checkIfExists: true))
+        ch_screen = SCREEN_SAMPLES.out.splitCsv(header: true, sep: '\t')
+
+        ch_screen.filter { r -> r.action != 'keep' }.subscribe { r ->
+            log.info "Screening: ${r.action == 'exclude' ? 'excluding sample' : 'dropping fusions of'} ${r.sample_id} (${r.reasons})"
+        }
+
+        ch_screen_excluded = ch_screen.filter { r -> r.action == 'exclude' }.map { r -> r.sample_id }.collect().ifEmpty([])
+        ch_screen_drop_sv  = ch_screen.filter { r -> r.action == 'drop_fusions' }.map { r -> r.sample_id }.collect().ifEmpty([])
+        ch_screen_rna_bad  = ch_screen.filter { r -> r.rna_bad == 'true' }.map { r -> r.sample_id }.collect().ifEmpty([])
+    } else {
+        ch_screen_excluded = Channel.value([])
+        ch_screen_drop_sv  = Channel.value([])
+        ch_screen_rna_bad  = Channel.value([])
+    }
+
+    // -------------------------------------------------------------------------
+    // Linking file: a sample whose subject has no row would keep its anonymised ID, so it is dropped
+    // -------------------------------------------------------------------------
+    def linked_subjects = file(params.linking_file, checkIfExists: true).readLines().drop(1)
+        .collect { line -> line.split('\t')[0].trim().toUpperCase() }.findAll { it } as Set
+    ch_samplesheet_linking = ch_samplesheet.branch { row ->
+        linked: row.subject_id.trim().toUpperCase() in linked_subjects
+        unlinked: true
+    }
+    ch_samplesheet_linking.unlinked
+        .map { row -> "${row.sample_id}\t${row.subject_id}\t${row.folder_location}" }
+        .collectFile(name: 'unlinked_samples.tsv', storeDir: "${params.outdir}/qc", newLine: true,
+                     seed: "sample_id\tsubject_id\tfolder_location", sort: true)
+    ch_samplesheet_linking.unlinked.count().subscribe { n ->
+        if (n) log.warn "${n} sample(s) dropped: subject not in the linking file (see ${params.outdir}/qc/unlinked_samples.tsv)"
+    }
+
+    // Wrapped in a list so combine does not flatten the ID list into the row
+    ch_samplesheet_kept = ch_samplesheet_linking.linked
+        .combine(ch_screen_excluded.map { ids -> [ids] })
+        .filter { row, excluded -> !(row.sample_id in excluded) }
+        .map { row, excluded -> row }
+
+    // -------------------------------------------------------------------------
+    // Build per-sample channel: tuple(meta, tsv, sample_folder, vcf, fused)
+    // vcf: the samplesheet's phased_vcf (WhatsHap-phased Pisces VCF), or [] = the folder's Pisces VCF
+    // fused: the samplesheet's fused_vcf (SnpEff-annotated fused VCF, needs phased_vcf), or []
+    // -------------------------------------------------------------------------
+    ch_samples = ch_samplesheet_kept
         .map { row ->
             def meta = [
                 group     : row.group,
@@ -44,45 +90,47 @@ workflow AMPLISEQ_CBIOPORTAL {
                 error "No analysis_*_export.tsv found in: ${folder}"
             }
             def tsv = tsvList[0]
-            tuple(meta, tsv, folder)
+            def vcf = row.phased_vcf?.trim() ? file(row.phased_vcf.trim(), checkIfExists: true) : []
+            def fused = row.fused_vcf?.trim() ? file(row.fused_vcf.trim(), checkIfExists: true) : []
+            if (fused && !vcf) {
+                error "fused_vcf needs phased_vcf (sample ${row.sample_id}): split fusions come from the phased VCF"
+            }
+            tuple(meta, tsv, folder, vcf, fused)
         }
 
     // -------------------------------------------------------------------------
-    // Incremental skip: branch samples by whether all 4 per-sample outputs exist
+    // Incremental skip: branch samples by whether the 3 per-sample outputs exist
     // -------------------------------------------------------------------------
-    ch_samples_branched = ch_samples.branch { meta, tsv, folder ->
-        existing: ['_sv.txt', '_cna.txt', '_seg.txt', '_mutations.txt'].every { suffix ->
+    ch_samples_branched = ch_samples.branch { meta, tsv, folder, vcf, fused ->
+        existing: ['_sv.txt', '_cna.txt', '_mutations.txt'].every { suffix ->
             file("${params.outdir}/samples/${meta.sample_id}/${meta.sample_id}${suffix}").exists()
         }
         new_sample: true
     }
 
-    ch_samples_branched.existing.subscribe { meta, tsv, folder ->
+    ch_samples_branched.existing.subscribe { meta, tsv, folder, vcf, fused ->
         log.info "Skipping already-processed sample: ${meta.sample_id}"
     }
 
     // -------------------------------------------------------------------------
-    // Per-sample: format SV, CNA, mutations, and seg (new samples only)
+    // Per-sample: format SV, CNA and mutations (new samples only)
     // -------------------------------------------------------------------------
-    ch_tsv_new       = ch_samples_branched.new_sample.map { meta, tsv, folder -> tuple(meta, tsv) }
-    ch_vcf_input_new = ch_samples_branched.new_sample.map { meta, tsv, folder -> tuple(meta, folder) }
+    ch_tsv_new       = ch_samples_branched.new_sample.map { meta, tsv, folder, vcf, fused -> tuple(meta, tsv) }
+    ch_vcf_input_new = ch_samples_branched.new_sample.map { meta, tsv, folder, vcf, fused -> tuple(meta, folder, vcf, fused) }
 
     PER_SAMPLE_FORMAT(ch_tsv_new, ch_vcf_input_new)
 
     // -------------------------------------------------------------------------
     // Read existing per-sample outputs from disk (already-processed samples)
     // -------------------------------------------------------------------------
-    ch_existing_sv        = ch_samples_branched.existing.map { meta, tsv, folder ->
+    ch_existing_sv        = ch_samples_branched.existing.map { meta, tsv, folder, vcf, fused ->
         file("${params.outdir}/samples/${meta.sample_id}/${meta.sample_id}_sv.txt")
     }
-    ch_existing_cna       = ch_samples_branched.existing.map { meta, tsv, folder ->
+    ch_existing_cna       = ch_samples_branched.existing.map { meta, tsv, folder, vcf, fused ->
         file("${params.outdir}/samples/${meta.sample_id}/${meta.sample_id}_cna.txt")
     }
-    ch_existing_mutations = ch_samples_branched.existing.map { meta, tsv, folder ->
+    ch_existing_mutations = ch_samples_branched.existing.map { meta, tsv, folder, vcf, fused ->
         file("${params.outdir}/samples/${meta.sample_id}/${meta.sample_id}_mutations.txt")
-    }
-    ch_existing_seg       = ch_samples_branched.existing.map { meta, tsv, folder ->
-        file("${params.outdir}/samples/${meta.sample_id}/${meta.sample_id}_seg.txt")
     }
 
     // -------------------------------------------------------------------------
@@ -91,7 +139,7 @@ workflow AMPLISEQ_CBIOPORTAL {
     ch_linking = Channel.value(file(params.linking_file))
 
     // Collect subject_id→sample_id pairs (subject_id uppercased to match linking file)
-    ch_samplesheet_pairs = ch_samplesheet
+    ch_samplesheet_pairs = ch_samplesheet_kept
         .map { row -> "${row.subject_id.toUpperCase()}\t${row.sample_id}" }
         .collectFile(name: 'samplesheet_pairs.txt', newLine: true)
 
@@ -101,44 +149,14 @@ workflow AMPLISEQ_CBIOPORTAL {
     ch_output_linking = ch_filtered_linking
 
     // -------------------------------------------------------------------------
-    // CNV depth QC (all samples, incl. cached ones): samples where fewer than
-    // cnv_min_depth_fraction of Pisces variants reach cnv_min_depth have their
-    // CNV calls dropped and are left out of the CNA case lists
-    // -------------------------------------------------------------------------
-    if (params.filter_cnv_depth.toString().toBoolean()) {
-        CNV_DEPTH_QC(ch_samples.map { meta, tsv, folder -> tuple(meta, folder) })
-
-        CNV_DEPTH_QC.out.collectFile(
-            name: 'cnv_depth_qc.tsv',
-            storeDir: "${params.outdir}/qc",
-            seed: "sample_id\tn_variants\tn_ge_min_depth\tfraction\tstatus\n",
-            sort: { it.name }
-        )
-
-        ch_cnv_failed_ids = CNV_DEPTH_QC.out
-            .map { f -> f.text.trim().split('\t') }
-            .filter { cols -> cols[4] == 'FAIL' }
-            .map { cols -> cols[0] }
-
-        ch_cnv_failed_ids.subscribe { id ->
-            log.info "CNV depth QC failed, dropping CNV calls for: ${id}"
-        }
-
-        ch_cnv_failed = ch_cnv_failed_ids.collect().ifEmpty([])
-    } else {
-        ch_cnv_failed = Channel.value([])
-    }
-
-    // -------------------------------------------------------------------------
     // Collect: merge new + existing outputs, then remap sample IDs
     // -------------------------------------------------------------------------
     MERGE_DEANON(
         PER_SAMPLE_FORMAT.out.sv.mix(ch_existing_sv).collect(),
         PER_SAMPLE_FORMAT.out.cna.mix(ch_existing_cna).collect(),
         PER_SAMPLE_FORMAT.out.mutations.mix(ch_existing_mutations).collect(),
-        PER_SAMPLE_FORMAT.out.seg.mix(ch_existing_seg).collect(),
         ch_output_linking,
-        ch_cnv_failed
+        ch_screen_drop_sv
     )
 
     // -------------------------------------------------------------------------
@@ -149,7 +167,7 @@ workflow AMPLISEQ_CBIOPORTAL {
         Channel.fromPath(params.sample_file),
         ch_filtered_linking,
         ch_output_linking,
-        ch_cnv_failed,
+        ch_screen_rna_bad,
         params.study_id
     )
 
@@ -159,7 +177,6 @@ workflow AMPLISEQ_CBIOPORTAL {
     all_data_files = MERGE_DEANON.out.mutations
         .mix(MERGE_DEANON.out.sv)
         .mix(MERGE_DEANON.out.cna)
-        .mix(MERGE_DEANON.out.seg)
         .mix(STUDY_METADATA.out.clinical_patient)
         .mix(STUDY_METADATA.out.clinical_sample)
         .mix(STUDY_METADATA.out.gene_panel_data)

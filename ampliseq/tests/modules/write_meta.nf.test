@@ -23,11 +23,12 @@ nextflow_process {
         then {
             assert process.success
             def meta = process.out[0][0].find { it.toString().endsWith('meta_mutations.txt') }
-            assert path(meta.toString()).readLines().contains('namespaces: gnomAD,ClinVar')
+            assert path(meta.toString()).readLines().contains('namespaces: gnomAD,ClinVar,Phasing')
         }
     }
 
-    test("No namespace without the Genome Nexus filters") {
+    // MAF_PHASING always writes the Phasing.* columns, so the namespace is always declared
+    test("Only the Phasing namespace without the Genome Nexus filters") {
 
         when {
             params {
@@ -44,7 +45,7 @@ nextflow_process {
         then {
             assert process.success
             def meta = process.out[0][0].find { it.toString().endsWith('meta_mutations.txt') }
-            assert !path(meta.toString()).text.contains('namespaces:')
+            assert path(meta.toString()).readLines().findAll { it.startsWith('namespaces:') } == ['namespaces: Phasing']
         }
     }
 
@@ -69,7 +70,7 @@ nextflow_process {
             def sv = process.out[0][0].find { it.toString().endsWith('meta_sv.txt') }
             assert path(sv.toString()).readLines().contains('namespaces: FusionMetrics')
             def mut = process.out[0][0].find { it.toString().endsWith('meta_mutations.txt') }
-            assert !path(mut.toString()).text.contains('namespaces:')
+            assert path(mut.toString()).readLines().contains('namespaces: Phasing')
         }
     }
 
@@ -112,7 +113,7 @@ nextflow_process {
         then {
             assert process.success
             def meta = { name -> path(process.out[0][0].find { it.toString().endsWith(name) }.toString()).readLines() }
-            assert meta('meta_mutations.txt').contains('namespaces: gnomAD,ClinVar,info')
+            assert meta('meta_mutations.txt').contains('namespaces: gnomAD,ClinVar,Phasing,info')
             assert meta('meta_sv.txt').contains('namespaces: FusionMetrics,info')
             assert meta('meta_cna.txt').contains('namespaces: info')
         }

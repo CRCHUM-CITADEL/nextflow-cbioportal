@@ -1,0 +1,15 @@
+##fileformat=VCFv4.2
+##contig=<ID=chr1,length=3000>
+##INFO=<ID=DP,Number=1,Type=Integer,Description="Total Depth">
+##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+##FORMAT=<ID=AD,Number=R,Type=Integer,Description="Allelic depths">
+##FORMAT=<ID=DP,Number=1,Type=Integer,Description="Depth">
+##FORMAT=<ID=PS,Number=1,Type=Integer,Description="Phase set identifier">
+##SnpEffVersion="5.4c (build 2026-02-23 07:25), by Pablo Cingolani"
+##INFO=<ID=ANN,Number=.,Type=String,Description="Functional annotations: 'Allele | Annotation | Annotation_Impact | Gene_Name | Gene_ID | Feature_Type | Feature_ID | Transcript_BioType | Rank | HGVS.c | HGVS.p | cDNA.pos / cDNA.length | CDS.pos / CDS.length | AA.pos / AA.length | Distance | ERRORS / WARNINGS / INFO' ">
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	SAMPLE_TOY
+chr1	1500	.	C	A	100	PASS	DP=100	GT:AD:DP:PS	0|1:70,30:100:1500
+chr1	1502	.	GG	TA	100	PASS	DP=100;ANN=TA|missense_variant|MODERATE|TESTG|ENSG00000000001|transcript|ENST00000000001|protein_coding|1/1|c.401_402delGGinsTA|p.Trp134Leu|502/1001|401/799|134/266||	GT:AD:DP:PS	0|1:70,30:100:1500
+chr1	1599	.	GT	AC	100	PASS	DP=100;ANN=AC|missense_variant|MODERATE|TESTG|ENSG00000000001|transcript|ENST00000000001|protein_coding|1/1|c.498_499delGTinsAC|p.Gln166_Cys167delinsHisArg|599/1001|498/799|166/266||	GT:AD:DP:PS	1|0:70,30:100:1500
+chr1	1700	.	T	G	100	PASS	DP=100	GT:AD:DP:PS	0|1:70,30:100:1700
+chr1	1800	.	C	T	100	PASS	DP=100	GT:AD:DP	0/1:70,30:100

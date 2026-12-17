@@ -328,14 +328,33 @@ def test_clinical_column_union(tmp_path):
     assert s2["CEA"] == "v" and s2["PSA_LEVEL"] == "NA"
 
 
-def test_clinical_patient_rows_are_not_deduplicated(tmp_path):
-    # Same patient, different samples in each batch: both rows are kept.
+def test_patient_with_tumours_in_both_folders_is_one_patient(tmp_path):
+    # P1's tumours were loaded in two runs: one patient row (cBioPortal rejects a repeated PATIENT_ID), both samples
+    d1 = make_study(tmp_path, "b1", [("P1", "S1"), ("P2", "S3")])
+    d2 = make_study(tmp_path, "b2", [("P1", "S2")])
+    out, result = merge(tmp_path, d1, d2)
+
+    _, _, patients = read_clinical(out / "data_clinical_patient.txt")
+    assert [r["PATIENT_ID"] for r in patients] == ["P1", "P2"]
+    _, _, samples = read_clinical(out / "data_clinical_sample.txt")
+    assert sorted((r["PATIENT_ID"], r["SAMPLE_ID"]) for r in samples) == [("P1", "S1"), ("P1", "S2"), ("P2", "S3")]
+    # Its timeline came with both runs: each event once
+    _, timeline = read_tsv(out / "data_timeline.txt")
+    assert [r["PATIENT_ID"] for r in timeline] == ["P1", "P2"]
+    assert "1 row(s) of dir2 already in dir1, written once" in result.stderr
+    assert "WARNING" not in result.stderr
+
+
+def test_patient_in_both_folders_with_different_values_keeps_dir1_and_warns(tmp_path):
     d1 = make_study(tmp_path, "b1", [("P1", "S1")])
     d2 = make_study(tmp_path, "b2", [("P1", "S2")])
-    out, _ = merge(tmp_path, d1, d2)
+    patient = d2 / "data_clinical_patient.txt"
+    patient.write_text(patient.read_text().replace("P1\tMale", "P1\tFemale"))
+    out, result = merge(tmp_path, d1, d2)
 
-    _, _, rows = read_clinical(out / "data_clinical_patient.txt")
-    assert [r["PATIENT_ID"] for r in rows] == ["P1", "P1"]
+    _, _, patients = read_clinical(out / "data_clinical_patient.txt")
+    assert [(r["PATIENT_ID"], r["SEX"]) for r in patients] == [("P1", "Male")]
+    assert "patient P1 is in both folders with different SEX" in result.stderr
 
 
 def test_wide_matrix_preserves_zero(tmp_path):
@@ -465,12 +484,14 @@ def test_subject_dirs_unioned(tmp_path):
     assert (out / "P2" / "S2.tpm.tsv").exists()
 
 
-def test_subject_dir_present_in_both_warns_and_keeps_union(tmp_path):
+def test_subject_dir_present_in_both_keeps_union(tmp_path):
+    # A patient's tumours from two runs: per-sample files don't clash, so no warning
     d1 = make_study(tmp_path, "b1", [("P1", "S1")])
     d2 = make_study(tmp_path, "b2", [("P1", "S2")])
     out, result = merge(tmp_path, d1, d2)
 
-    assert "subject 'P1' is present in both folders" in result.stderr
+    assert "[INFO] subject 'P1' is present in both folders — merging its files" in result.stderr
+    assert "WARNING" not in result.stderr
     assert (out / "P1" / "S1.tpm.tsv").exists()
     assert (out / "P1" / "S2.tpm.tsv").exists()
 

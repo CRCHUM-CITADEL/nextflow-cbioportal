@@ -152,8 +152,8 @@ same --study_id (see CLINICAL MODE in docs/usage.txt).
 With --sample_registrations instead of a clinical samplesheet, only
 data_clinical_sample.txt and meta_clinical_sample.txt are written.
 
-With --genomic_samplesheet, only its subjects appear (single-sample
-subjects take its sample_id), and per-subject slices
+With --genomic_samplesheet, the sample rows are exactly its sample_ids
+(each a submitter_sample_id) and their patients, and per-subject slices
 <study_id>/<subject>/<sample_id>.data_clinical_{sample,patient}.txt are
 written as in both mode.
 
@@ -298,8 +298,10 @@ that is already loaded.
   folder can be accumulated batch by batch.
 
   Sample IDs must not overlap between the two inputs; that is a hard error.
-  Patient rows are appended as-is and never deduplicated, so a patient that
-  contributed samples to both batches keeps one row per batch.
+  A patient may have tumours in both batches: it keeps one row in
+  data_clinical_patient.txt (batch 1's; a warning names any column whose
+  value differs), its timeline events are written once, and its
+  per-subject folder holds both batches' per-sample files.
 
   machine_learning/ is NOT merged: expression_processed_log2.tsv and
   expression_processed_standardized.tsv are normalised across the cohort,

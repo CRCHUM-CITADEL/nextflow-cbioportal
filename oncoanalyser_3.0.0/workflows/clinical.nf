@@ -6,8 +6,8 @@ include { GENERATE_CLINICAL_TEMPLATE } from '../modules/local/generate_clinical_
 
 // Same rule as link_genomic_samples() in bin/clinical_common.R: exactly the genomic samples, found by submitter_sample_id
 // Logged too: raised inside an operator, the error's own message only reaches nextflow.log
-def linkFail(what, ids) {
-    def msg = "Genomic sample_id(s) ${what}: ${(ids as List).toSorted().unique().join(', ')}"
+def linkFail(what, ids, hint) {
+    def msg = "Genomic sample_id(s) ${what}: ${(ids as List).toSorted().unique().join(', ')}${hint}"
     log.error(msg)
     error(msg)
 }
@@ -15,12 +15,12 @@ def linkFail(what, ids) {
 def linkGenomicSamples(rows, sample_to_subject) {
     def by_id = rows.groupBy { row -> row.submitter_sample_id }
     def missing = sample_to_subject.keySet().findAll { id -> !by_id.containsKey(id) }
-    if (missing) linkFail('not found in sample_registrations submitter_sample_id', missing)
+    if (missing) linkFail('not found in sample_registrations submitter_sample_id', missing, ". sample_id must be the DNA tumour's clinical submitter_sample_id, not <subject_id>-T (bin/generate_samplesheet.py --sample_registrations fills it in)")
     def linked = sample_to_subject.keySet().collect { id -> by_id[id][0] }.sort { row -> row.submitter_sample_id }
     def not_tumour = linked.findAll { row -> !(row.sample_type == 'Total DNA' && row.tumour_normal_designation == 'Tumour') }
-    if (not_tumour) linkFail('not registered as a Total DNA tumour', not_tumour*.submitter_sample_id)
+    if (not_tumour) linkFail('not registered as a Total DNA tumour', not_tumour*.submitter_sample_id, '')
     def other_donor = linked.findAll { row -> row.submitter_donor_id != sample_to_subject[row.submitter_sample_id] }
-    if (other_donor) linkFail('registered to a donor other than their subject_id', other_donor*.submitter_sample_id)
+    if (other_donor) linkFail('registered to a donor other than their subject_id', other_donor*.submitter_sample_id, '')
     return linked
 }
 

@@ -299,11 +299,19 @@ def merge_union_append(path1, path2, out_path, leading_cols, fill_value):
     rest = sorted(union - set(lead))
     columns = lead + rest
 
+    # A patient in both folders (tumours loaded in two runs) brings its timeline twice: keep dir1's copy of a row
+    out1 = [[row.get(c, fill_value) for c in columns] for row in rows1]
+    seen = {tuple(r) for r in out1}
+    out2 = [[row.get(c, fill_value) for c in columns] for row in rows2]
+    repeated = sum(tuple(r) in seen for r in out2)
+    if repeated:
+        log(f"{os.path.basename(out_path)}: {repeated} row(s) of dir2 already in dir1, written once")
+
     with open(out_path, "w", newline="") as f:
         writer = csv.writer(f, delimiter="\t", lineterminator="\n")
         writer.writerow(columns)
-        for row in rows1 + rows2:
-            writer.writerow([row.get(c, fill_value) for c in columns])
+        for row in out1 + [r for r in out2 if tuple(r) not in seen]:
+            writer.writerow(row)
 
 
 def _read_wide_file(path, key_cols):
@@ -420,6 +428,21 @@ def merge_clinical(path1, path2, out_path):
         m = m1 if m1 is not None else (m2 or ())
         col_meta[col] = tuple(m) + ("",) * (n_meta - len(m))
 
+    # Patient file: a patient with tumours in both folders is one row (dir1's); differing values are reported
+    if "PATIENT_ID" in columns and "SAMPLE_ID" not in columns:
+        by_patient = {row["PATIENT_ID"]: row for row in rows1}
+        kept2 = []
+        for row in rows2:
+            first = by_patient.get(row["PATIENT_ID"])
+            if first is None:
+                kept2.append(row)
+                continue
+            differ = [c for c in columns if c in first and c in row and first[c] != row[c]]
+            if differ:
+                warn(f"{os.path.basename(out_path)}: patient {row['PATIENT_ID']} is in both folders with different "
+                     f"{', '.join(differ)} — keeping dir1's row")
+        rows2 = kept2
+
     with open(out_path, "w") as out:
         for i in range(n_meta):
             out.write("#" + "\t".join(col_meta[c][i] for c in columns) + "\n")
@@ -506,7 +529,8 @@ def merge_subject_dirs(dir1, dir2, out_dir):
         elif name in subs2 and name not in subs1:
             shutil.copytree(os.path.join(dir2, name), dest)
         else:
-            warn(f"subject '{name}' is present in both folders — keeping dir1's copy of shared files")
+            # Expected when a patient's tumours were loaded in two runs: its per-sample files are unioned
+            log(f"subject '{name}' is present in both folders — merging its files")
             shutil.copytree(os.path.join(dir1, name), dest)
             conflicts = []
             src_dir = os.path.join(dir2, name)

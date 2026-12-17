@@ -96,14 +96,16 @@ read_genomic_subjects <- function(filepath) {
   read.table(filepath, header=TRUE, sep="\t", stringsAsFactors=FALSE, colClasses="character")
 }
 
+MISSING_SAMPLE_HINT <- ". sample_id must be the DNA tumour's clinical submitter_sample_id, not <subject_id>-T (bin/generate_samplesheet.py --sample_registrations fills it in)"
+
 # Registrations of exactly the genomic samples (sample_id = submitter_sample_id); stops on any that can't be linked
 link_genomic_samples <- function(reg, genomic) {
   ids <- genomic$sample_id
   reg_ids <- as.character(reg$submitter_sample_id)
-  fail <- function(what, bad) stop(sprintf("Genomic sample_id(s) %s: %s", what, paste(sort(unique(bad)), collapse = ", ")), call. = FALSE)
+  fail <- function(what, bad, hint = "") stop(sprintf("Genomic sample_id(s) %s: %s%s", what, paste(sort(unique(bad)), collapse = ", "), hint), call. = FALSE)
 
   missing <- setdiff(ids, reg_ids)
-  if (length(missing)) fail("not found in sample_registrations submitter_sample_id", missing)
+  if (length(missing)) fail("not found in sample_registrations submitter_sample_id", missing, MISSING_SAMPLE_HINT)
 
   link <- reg[reg_ids %in% ids, ]
   link <- link[!duplicated(link$submitter_sample_id), ]

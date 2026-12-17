@@ -239,10 +239,15 @@ GENOMIC SAMPLESHEET
         -o samplesheet.csv
 
     Scans the input directory for *_WGTS/ folders and produces a CSV
-    with columns: group, subject_id, sample_id, folder. It writes
-    sample_id as <subject_id>-T: replace it with the tumour's clinical
-    submitter_sample_id before a "both" run, and add one row per extra
-    tumour folder.
+    with columns: group, subject_id, sample_id, folder.
+
+    Add --sample_registrations path/to/sample_registrations.csv to fill
+    sample_id with the donor's Total DNA tumour submitter_sample_id, as
+    "both" mode requires. A donor with no DNA tumour registered, or with
+    several (the folder doesn't say which was sequenced), keeps
+    <subject_id>-T and is listed in a warning: edit those rows by hand.
+    Without the option every sample_id is <subject_id>-T, which only
+    genomic and genomic-dna-only modes accept.
 
   For DRAGEN DNA/RNA output (directories with dna/ and rna/ subfolders):
 

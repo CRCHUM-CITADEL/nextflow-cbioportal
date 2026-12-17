@@ -9,6 +9,8 @@ rejected (converters `stop()` without the 3.0 columns).
   `sample_id` = the DNA tumour's `submitter_sample_id`; `folder` = that tumour's oncoanalyser run. Files are
   still found as `<subject>-T.*` / column `<subject>-N` inside the folder, so a patient's tumours need separate folders
 - `sample_id` and `folder` are unique (`uniqueEntries` in `assets/schema_genomic_input.json`, nf-schema stops at start-up)
+- `bin/generate_samplesheet.py --sample_registrations` fills `sample_id` for donors with exactly one DNA tumour;
+  others keep `<subject>-T` (rejected by the clinical link) and are listed in a warning. It must run on Python 3.8
 - Per-tumour steps key on `meta.sample`; `meta.subject` only for the patient (`PATIENT_ID`, CPSR, clinical
   patient rows). A `join` on subject with several tumours pairs by arrival order — never do it
 
@@ -205,7 +207,8 @@ rejected (converters `stop()` without the 3.0 columns).
 - `bin/combine_cbioportal_outputs.py` (standalone) merges two study folders/archives per file category
   (row-append, MAF 2-line header, wide matrix, timeline/clinical/SV column union, `meta_*`/case lists by
   glob). Not `machine_learning/` (cohort-normalised). Unhandled files are reported (`--strict` fails);
-  overlapping sample IDs are an error. New outputs → its dispatch table + `tests/test_combine_cbioportal_outputs.py`
+  overlapping sample IDs are an error. A patient in both inputs (tumours from two runs) keeps one patient row
+  (dir1's) and one copy of each timeline row; cBioPortal rejects a repeated `PATIENT_ID`. New outputs → its dispatch table + `tests/test_combine_cbioportal_outputs.py`
 - Clinical/genomic column labels and descriptions never name the tool (no "(PURPLE)", "(CHORD)")
 - TMB/HRD sample attributes: `TMB_PER_MB, TMB_STATUS, TML, TML_STATUS` from `purple.purity.tsv`,
   `HRD_SCORE` (`hrd`, else `p_hrd`), `HR_STATUS, HRD_TYPE` from `chord/<subject>-T.chord.prediction.tsv`.

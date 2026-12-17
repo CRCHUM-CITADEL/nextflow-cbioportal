@@ -19,7 +19,7 @@
                     "schema": "assets/schema_genomic_input.json",
                     "mimetype": "text/csv",
                     "pattern": "^\\S+\\.csv$",
-                    "description": "Path to the genomic samplesheet: one row per subject, pointing at its oncoanalyser output directory. Optional in clinical mode, where it keeps only its subjects.",
+                    "description": "Path to the genomic samplesheet: one row per tumour sample (subject_id = patient, sample_id = the DNA tumour's clinical submitter_sample_id), pointing at its oncoanalyser output directory. Optional in clinical mode, where it keeps only its samples.",
                     "help_text": "Comma-separated file with a header row and the columns group, subject_id, sample_id, folder. Generate it with bin/generate_samplesheet.py; see docs/usage.txt.",
                     "fa_icon": "fas fa-file-csv"
                 },
@@ -43,7 +43,7 @@
                 },
                 "mode": {
                     "type": "string",
-                    "description": "The pipeline mode you'd like to run: 'genomic', 'genomic-dna-only', 'clinical', or 'both'. genomic-dna-only is genomic mode without RNA (e.g. WES): no Isofox expression/fusions or SAGE RNA-append, even if RNA files are present, and steps whose oncoanalyser output is absent are skipped per subject.",
+                    "description": "The pipeline mode you'd like to run: 'genomic', 'genomic-dna-only', 'clinical', or 'both'. genomic-dna-only is genomic mode without RNA (e.g. WES): no Isofox expression/fusions or SAGE RNA-append, even if RNA files are present, and steps whose oncoanalyser output is absent are skipped per sample.",
                     "enum": ["genomic", "genomic-dna-only", "clinical", "both"],
                     "fa_icon": "fas fa-folder-open"
                 },

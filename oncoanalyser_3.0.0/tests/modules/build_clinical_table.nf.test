@@ -172,4 +172,85 @@ nextflow_process {
             assert [t1['oncotree_code'], t1['cancer_type_detailed']] == ['LUAD', 'Lung Adenocarcinoma']
         }
     }
+
+    // Linking file given: exactly its samples by submitter_sample_id, two tumours of one patient on one specimen included
+    test("Linking file — both tumours of a patient are sample rows, under their own IDs") {
+
+        when {
+            params {
+                outdir = "$outputDir"
+            }
+            process {
+                """
+                input[0] = Channel.of(
+                    tuple(
+                        [group: 'TEST'],
+                        file('${projectDir}/assets/test_data/clinical/donors.csv'),
+                        file('${projectDir}/assets/test_data/clinical/primary_diagnoses.csv'),
+                        file('${projectDir}/assets/test_data/clinical/specimens.csv'),
+                        file('${projectDir}/assets/test_data/clinical/sample_registrations.csv'),
+                        [], [], [], [], [], [],
+                        file("${projectDir}/tests/modules/fixtures/genomic_subjects_two_tumours.tsv"),
+                        file('${projectDir}/assets/test_data/resources/clinical/MoH/dictionary/mohccn_clinical_data_modelv3-1_sep2024_primary_site.csv'),
+                        file('${projectDir}/assets/test_data/resources/clinical/MoH/dictionary/mohccn_clinical_data_modelv3-1_sep2024_specimen_tissue_source.csv'),
+                        file('${projectDir}/assets/test_data/resources/clinical/MoH/dictionary/mohccn_clinical_data_modelv3-1_sep2024_treatment_intent.csv'),
+                        file('${projectDir}/assets/test_data/resources/clinical/oncotree/icd_to_oncotree_2026_11_20.tsv')
+                    )
+                )
+                input[1] = file('${projectDir}/bin/clinical_common.R')
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            def lines = path(process.out.ch_merged.collect { group, f -> f }[0].toString()).readLines()
+            def cols  = lines[0].split('\t') as List
+            def rows  = lines.drop(1).collect { [cols, it.split('\t', -1) as List].transpose().collectEntries() }
+            // T1-1DT and T1-2DT share specimen T1-SP: no "first per specimen" dedup when linked
+            assert rows.collect { [it.patient, it.sample] }.sort() == [['T1', 'T1-1DT'], ['T1', 'T1-2DT'], ['T2', 'T2-2FDT']]
+            assert rows.findAll { it.patient == 'T1' }.every { it.submitter_specimen_id == 'T1-SP' }
+        }
+    }
+
+    // Each linking error stops the task and names the offending sample IDs
+    [
+        [fixture: 'unregistered',     message: 'Genomic sample_id(s) not found in sample_registrations submitter_sample_id: T1-9DT, T2-T'],
+        [fixture: 'not_dna_tumour',   message: 'Genomic sample_id(s) not registered as a Total DNA tumour: T1-1DN, T1-1RT'],
+        [fixture: 'other_donor',      message: 'Genomic sample_id(s) registered to a donor other than their subject_id: T1-1DT'],
+    ].each { c ->
+        test("Linking file — ${c.fixture} sample IDs fail the task") {
+
+            when {
+                params {
+                    outdir = "$outputDir"
+                }
+                process {
+                    """
+                    input[0] = Channel.of(
+                        tuple(
+                            [group: 'TEST'],
+                            file('${projectDir}/assets/test_data/clinical/donors.csv'),
+                            file('${projectDir}/assets/test_data/clinical/primary_diagnoses.csv'),
+                            file('${projectDir}/assets/test_data/clinical/specimens.csv'),
+                            file('${projectDir}/assets/test_data/clinical/sample_registrations.csv'),
+                            [], [], [], [], [], [],
+                            file("${projectDir}/tests/modules/fixtures/genomic_subjects_${c.fixture}.tsv"),
+                            file('${projectDir}/assets/test_data/resources/clinical/MoH/dictionary/mohccn_clinical_data_modelv3-1_sep2024_primary_site.csv'),
+                            file('${projectDir}/assets/test_data/resources/clinical/MoH/dictionary/mohccn_clinical_data_modelv3-1_sep2024_specimen_tissue_source.csv'),
+                            file('${projectDir}/assets/test_data/resources/clinical/MoH/dictionary/mohccn_clinical_data_modelv3-1_sep2024_treatment_intent.csv'),
+                            file('${projectDir}/assets/test_data/resources/clinical/oncotree/icd_to_oncotree_2026_11_20.tsv')
+                        )
+                    )
+                    input[1] = file('${projectDir}/bin/clinical_common.R')
+                    """
+                }
+            }
+
+            then {
+                assert process.failed
+                assert process.errorReport.contains(c.message)
+            }
+        }
+    }
 }

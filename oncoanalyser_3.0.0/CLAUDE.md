@@ -3,6 +3,15 @@
 Oncoanalyser 3.0 WGS/WTS + clinical CSVs → cBioPortal. Nextflow >= 26.04.4. 2.3 output is
 rejected (converters `stop()` without the 3.0 columns).
 
+## Samples
+
+- Genomic samplesheet = one row per tumour sample. `subject_id` = patient = clinical `submitter_donor_id`;
+  `sample_id` = the DNA tumour's `submitter_sample_id`; `folder` = that tumour's oncoanalyser run. Files are
+  still found as `<subject>-T.*` / column `<subject>-N` inside the folder, so a patient's tumours need separate folders
+- `sample_id` and `folder` are unique (`uniqueEntries` in `assets/schema_genomic_input.json`, nf-schema stops at start-up)
+- Per-tumour steps key on `meta.sample`; `meta.subject` only for the patient (`PATIENT_ID`, CPSR, clinical
+  patient rows). A `join` on subject with several tumours pairs by arrival order — never do it
+
 ## Mutations (MAF)
 
 - Inputs are PURPLE's VCFs (`purple/<subject>-T.purple.{somatic,germline}.vcf.gz`; PAVE-annotated, plus
@@ -25,7 +34,7 @@ rejected (converters `stop()` without the 3.0 columns).
   `ml_format_mutation.R` rely on it. RNA evidence goes in `RNA.depth/vaf/ref_count/alt_count/expressed`
   (namespace `RNA` in `meta_sequenced.txt`), never in `Mutation_Status`. `RNA.expressed` is a summary,
   `RNA(d=<depth>,v=<vaf>)` / `RNA(data=NO)`, not a thresholded flag (empty on germline rows)
-- Every DNA subject reaches the MAF with or without RNA (`remainder: true` join; `[]` RNA input);
+- Every DNA sample reaches the MAF with or without RNA (`remainder: true` join on `meta.sample`; `[]` RNA input);
   the `RNA.*` columns are always written so the group merge stays rectangular
 - `--retain-ann` reads CSQ subfields only, so `annotate_maf_with_vcf_info.py` joins 16 INFO fields
   back: `GND_FREQ` → `gnomAD_AF`, plus `HMF.{TIER,CLNSIG,CLNSIGCONF,PON_COUNT,MAPPABILITY,MSG,TNC,REP_C,MH}`
@@ -45,12 +54,16 @@ rejected (converters `stop()` without the 3.0 columns).
   drops `./.`, so PURPLE's `LOW_TUMOR_VCN` calls and its uncalled GTs never reach the MAF
 - `PCGR` keeps only the normal's column, found by name (`<subject>-N`; PURPLE's column order is undocumented and
   can put the tumour first), and strips all INFO. No `<subject>-N` column fails the task
-- A subject without a germline VCF also loses its somatic MAF (`MAFSMITH` input joins on `ger_dna_vcf`)
+- A tumour without a germline VCF in its own folder also loses its somatic MAF (`MAFSMITH` input joins on
+  `ger_dna_vcf` by sample)
+- CPSR runs once per subject (a patient's tumours share one normal): `ger_dna_vcf` is grouped by subject and the
+  lowest `sample_id`'s VCF goes to `PCGR`. Its TSV reaches every tumour MAF of the subject via `combine(by: 0)`
+  (a `join` would match only one); germline rows take each MAF's `Tumor_Sample_Barcode`
 - INFO is stripped because CPSR aborts on clashing tags such as PAVE's `IMPACT`, kept by PURPLE. CPSR exits 0
   on failure, so any `- ERROR -` log line fails the task — never fall through to the header-only placeholder
-- `PCGR` writes `<sample>.cpsr_debug/` (log, GT summaries, side outputs) in its work dir, **not published**: its copy
+- `PCGR` writes `<subject>.cpsr_debug/` (log, GT summaries, side outputs) in its work dir, **not published**: its copy
   hung shutdown on the cluster FS; `ext.args = '--debug'` keeps
-  intermediates. CPSR output is named `<subject>-N`; `PCGR` renames it to `<sample>`, and writes a
+  intermediates. CPSR output is named `<subject>-N`; `PCGR` renames it to `<subject>`, and writes a
   header-only placeholder only when CPSR wrote nothing (= no germline calls downstream)
 - `CONVERT_CPSR_TO_MAF` keeps Pathogenic / Likely Pathogenic / VUS on CPSR's **final** classification
   (`CLASSIFICATION` in cpsr >= 2.3, `FINAL_CLASSIFICATION` <= 2.2, found by name, fails if neither),
@@ -126,10 +139,14 @@ rejected (converters `stop()` without the 3.0 columns).
   Parts write nothing when empty. `MERGE_TIMELINE` owns column order (PATIENT_ID, START_DATE, STOP_DATE,
   EVENT_TYPE, then alphabetical — contract with `combine_cbioportal_outputs.py`) and sorts rows by that
   EVENT_TYPE order for determinism. Missing START_DATE → 0
-- `is_cbio_sample()` is the only sample-eligibility rule (`Total DNA` + `Tumour` + `Solid tissue`,
-  `-\d+[A-Z]*[DR]T$`): normals never become sample rows; donors without a tumour drop out. Timeline
-  events are filtered by patient only; `genomic_subjects` restricts to genomic subjects. Nearest
-  follow-up sets specimen SAMPLE_TYPE
+- With a genomic linking file (both mode, or clinical mode with `--genomic_samplesheet`), sample rows are exactly
+  its `sample_id`s, each found as a `submitter_sample_id` (`link_genomic_samples()` in `clinical_common.R`;
+  `linkGenomicSamples()` in `workflows/clinical.nf` for the template path). Several tumours per patient or specimen
+  are kept. A `sample_id` that is missing, not a `Total DNA` `Tumour`, or registered to another donor stops the run.
+  No sample ID is ever renamed
+- Without a linking file, `is_cbio_sample()` is the sample-eligibility rule (`Total DNA` + `Tumour` + `Solid tissue`,
+  `-\d+[A-Z]*[DR]T$`), first sample per patient + specimen: normals never become sample rows; donors without a
+  tumour drop out. Timeline events are filtered by patient only. Nearest follow-up sets specimen SAMPLE_TYPE
 - Each sample row takes the diagnosis of its own specimen (`submitter_primary_diagnosis_id`), else the
   patient's first. Other tables merge by patient alone
 - MOHCCN maps (`mohccn_*_{primary_site,specimen_tissue_source,treatment_intent}.csv`) go through
@@ -146,7 +163,7 @@ rejected (converters `stop()` without the 3.0 columns).
   chart), others 1; `0` hides. `write_cbio_table()` silently drops a col_def whose source is missing —
   `write_clinical_sample.nf.test` pins priorities and labels
 - `--mode clinical` needs `--study_id` and `--clinical_samplesheet` or `--sample_registrations`; it makes
-  no archive / `meta_study.txt` / case lists. An optional `--genomic_samplesheet` filters to its subjects
+  no archive / `meta_study.txt` / case lists. An optional `--genomic_samplesheet` filters to its samples
   (TSV shaped like `util_linking_file.txt`, kept in work dir). Clinical test configs must set
   `genomic_samplesheet = null` (the `test` profile sets one)
 
@@ -157,8 +174,8 @@ rejected (converters `stop()` without the 3.0 columns).
 - Task inputs must be deterministic or `-resume` reruns them: after a `groupTuple()` pass a meta built from
   stable fields (`[group: group]` for group merges), never `metas[0]` (arrival order), and sort file lists.
   Only `PACKAGE_CBIOPORTAL` reruns (published with `mode: 'move'`); `tests/resume.nf.test` guards this
-- The samplesheet defines the cohort: group files are rebuilt each run; a dropped subject is warned about
-  (via the previous `util_linking_file.txt`) and left out of the study
+- The samplesheet defines the cohort: group files are rebuilt each run; a dropped sample is warned about
+  (via the previous `util_linking_file.txt`, `sample_id` column) and left out of the study
 - No somatic VCF → no reference download (`DOWNLOAD_*` gated on `count().filter { it > 0 }`)
 - Case lists (`case_list_defs` in `GENOMIC_AGGREGATE_OUTPUT`): standard suffixes `_sequenced`, `_cna`, `_cnaseq`, `_sv`,
   `_rna_seq_v2_mrna`, `_3way_complete`, each with its `case_list_category`; combined lists are intersections. Built from one

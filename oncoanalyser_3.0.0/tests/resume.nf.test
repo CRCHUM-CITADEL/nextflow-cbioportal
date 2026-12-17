@@ -16,8 +16,10 @@ nextflow_pipeline {
             new File("${testDir}/samplesheet.csv").text = """\
 group,subject_id,sample_id,folder
 TEST,T1,T1-1DT,${projectDir}/assets/test_data/oncoanalyser_output/TEST/T1
-TEST,T2,T2-T,${projectDir}/assets/test_data/oncoanalyser_output/TEST/T2
+TEST,T1,T1-2DT,${projectDir}/assets/test_data/oncoanalyser_output/TEST/T1_2
+TEST,T2,T2-2FDT,${projectDir}/assets/test_data/oncoanalyser_output/TEST/T2
 """
+            // T1's two tumours share one CPSR run (groupTuple by subject), which must not rerun either.
             // Same profile and configs nf-test passes, so the task hashes match.
             def cmd = ["nextflow", "-log", "${testDir}/first_run.log", "run", "${projectDir}/main.nf",
                        "-profile", "test", "-stub-run",

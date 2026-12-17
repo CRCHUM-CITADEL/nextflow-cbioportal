@@ -7,7 +7,7 @@ nextflow_process {
     tag "module"
     tag "pcgr"
 
-    test("PAVE INFO tags are stripped; CPSR's normal-named output is published under the tumour sample name") {
+    test("PAVE INFO tags are stripped; CPSR's normal-named output is published under the subject (one CPSR run per patient)") {
 
         when {
             process {
@@ -26,13 +26,13 @@ nextflow_process {
         then {
             assert process.success
             def out = process.out[0][0][1].toString()
-            assert out.endsWith('T1-T.cpsr.grch38.classification.tsv.gz')
+            assert out.endsWith('T1.cpsr.grch38.classification.tsv.gz')
             // The real calls, not the header-only placeholder.
             assert path(out).linesGzip.size() == 2
 
             // Debug folder: CPSR's log, what it was given, and its other outputs.
             def debug = process.out.debug[0][1].toString()
-            assert debug.endsWith('T1-T.cpsr_debug')
+            assert debug.endsWith('T1.cpsr_debug')
             // CPSR 2.4: no PDF report, and ClinVar calls for non-cancer phenotypes excluded.
             assert path("${debug}/cpsr.log").text.contains('fake cpsr: sample_id=T1-N no_pdf=1 clinvar_cancer_only=1')
             def summary = path("${debug}/input_summary.txt").text
@@ -112,7 +112,7 @@ nextflow_process {
         then {
             assert process.success
             def out = process.out[0][0][1].toString()
-            assert out.endsWith('EMPTY-T.cpsr.grch38.classification.tsv.gz')
+            assert out.endsWith('EMPTY.cpsr.grch38.classification.tsv.gz')
             assert path(out).linesGzip.size() == 1
             assert path("${process.out.debug[0][1]}/cpsr.log").text.contains('header-only placeholder used')
         }
@@ -137,7 +137,7 @@ nextflow_process {
 
         then {
             assert process.failed
-            assert process.errorReport.contains('CPSR failed for BROKEN-T')
+            assert process.errorReport.contains('CPSR failed for BROKEN')
         }
     }
 }

@@ -109,12 +109,12 @@ nextflow_pipeline {
             assertAll(
                 { assert workflow.success },
                 { assert task_names.every { it.startsWith('CLINICAL:') } },
-                // T1 is not in the samplesheet; T2's one tumour adopts the genomic sample_id.
-                { assert ids('data_clinical_sample.txt', 'SAMPLE_ID')   == ['T2-T'] },
+                // T1 is not in the samplesheet; T2's tumour is found by its sample_id.
+                { assert ids('data_clinical_sample.txt', 'SAMPLE_ID')   == ['T2-2FDT'] },
                 { assert ids('data_clinical_patient.txt', 'PATIENT_ID') == ['T2'] },
                 { assert ids('data_timeline.txt', 'PATIENT_ID').unique() == ['T2'] },
                 // Same per-subject slice "both" mode publishes.
-                { assert path("${params.outdir}/TEST/T2/T2-T.data_clinical_sample.txt").exists() },
+                { assert path("${params.outdir}/TEST/T2/T2-2FDT.data_clinical_sample.txt").exists() },
                 { assert !path("${params.outdir}/TEST/T1").exists() }
             )
         }
@@ -137,7 +137,51 @@ nextflow_pipeline {
 
             assertAll(
                 { assert workflow.success },
-                { assert rows == ['T2\tT2-T\tPrimary'] }
+                { assert rows == ['T2\tT2-2FDT\tPrimary'] }
+            )
+        }
+    }
+
+    // Template path, same rule as BUILD_CLINICAL_TABLE: exactly the genomic samples, by submitter_sample_id
+    test("clinical template — two tumours of one patient are both sample rows") {
+
+        config "tests/nextflow_clinical_template.config"
+        when {
+            params {
+                mode                = 'clinical'
+                outdir              = "$outputDir"
+                genomic_samplesheet = "${projectDir}/tests/fixtures/genomic_samplesheet_two_tumours.csv"
+            }
+        }
+
+        then {
+            def rows = path("${params.outdir}/TEST/data_clinical_sample.txt").readLines()
+                .findAll { !it.startsWith('#') && it.trim() }.drop(1)
+
+            assertAll(
+                { assert workflow.success },
+                // T1-1DT and T1-2DT share a specimen: both kept when the genomic samplesheet names them
+                { assert rows == ['T1\tT1-1DT\tPrimary', 'T1\tT1-2DT\tPrimary', 'T2\tT2-2FDT\tPrimary'] }
+            )
+        }
+    }
+
+    test("clinical template — a genomic sample_id missing from sample_registrations fails the run") {
+
+        config "tests/nextflow_clinical_template.config"
+        when {
+            params {
+                mode                = 'clinical'
+                outdir              = "$outputDir"
+                genomic_samplesheet = "${projectDir}/tests/fixtures/genomic_samplesheet_unregistered.csv"
+            }
+        }
+
+        then {
+            def log = (workflow.stdout + workflow.stderr).join('\n')
+            assertAll(
+                { assert workflow.failed },
+                { assert log.contains('Genomic sample_id(s) not found in sample_registrations submitter_sample_id: T2-T') }
             )
         }
     }

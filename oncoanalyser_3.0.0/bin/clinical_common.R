@@ -93,7 +93,27 @@ is_cbio_sample <- function(reg) {
 
 # Genomic linking file (subject_id TAB sample_id): filters to genomic subjects and gives their sample IDs
 read_genomic_subjects <- function(filepath) {
-  read.table(filepath, header=TRUE, sep="\t", stringsAsFactors=FALSE)
+  read.table(filepath, header=TRUE, sep="\t", stringsAsFactors=FALSE, colClasses="character")
+}
+
+# Registrations of exactly the genomic samples (sample_id = submitter_sample_id); stops on any that can't be linked
+link_genomic_samples <- function(reg, genomic) {
+  ids <- genomic$sample_id
+  reg_ids <- as.character(reg$submitter_sample_id)
+  fail <- function(what, bad) stop(sprintf("Genomic sample_id(s) %s: %s", what, paste(sort(unique(bad)), collapse = ", ")), call. = FALSE)
+
+  missing <- setdiff(ids, reg_ids)
+  if (length(missing)) fail("not found in sample_registrations submitter_sample_id", missing)
+
+  link <- reg[reg_ids %in% ids, ]
+  link <- link[!duplicated(link$submitter_sample_id), ]
+  not_dna_tumour <- !(link$sample_type == "Total DNA" & link$tumour_normal_designation == "Tumour")
+  if (any(not_dna_tumour)) fail("not registered as a Total DNA tumour", link$submitter_sample_id[not_dna_tumour])
+
+  donor_of <- setNames(genomic$subject_id, ids)
+  other_donor <- as.character(link$submitter_donor_id) != donor_of[as.character(link$submitter_sample_id)]
+  if (any(other_donor)) fail("registered to a donor other than their subject_id", link$submitter_sample_id[other_donor])
+  link
 }
 
 # Bind data frames with different columns, filling missing ones with NA

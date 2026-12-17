@@ -1,0 +1,107 @@
+// Several tumours per patient: T1 has T1-1DT (folder T1, with RNA) and T1-2DT (folder T1_2, DNA only); one normal
+nextflow_pipeline {
+
+    name "Test several tumour samples per patient"
+    script "../main.nf"
+    tag "pipeline"
+    tag "multi_sample"
+
+    test("both mode — two tumours of one patient stay apart, share one CPSR run, and link to their own clinical rows") {
+
+        config "tests/nextflow_both.config"
+
+        setup {
+            // The checked-in samplesheet's relative folders don't resolve under nf-test.
+            new File("${outputDir}/../multi_sample_samplesheet.csv").text = """\
+group,subject_id,sample_id,folder
+TEST,T1,T1-1DT,${projectDir}/assets/test_data/oncoanalyser_output/TEST/T1
+TEST,T1,T1-2DT,${projectDir}/assets/test_data/oncoanalyser_output/TEST/T1_2
+TEST,T2,T2-2FDT,${projectDir}/assets/test_data/oncoanalyser_output/TEST/T2
+"""
+        }
+
+        when {
+            params {
+                mode = 'both'
+                outdir = "$outputDir"
+                genomic_samplesheet = "${outputDir}/../multi_sample_samplesheet.csv"
+            }
+        }
+
+        then {
+            def study = "${params.outdir}/TEST"
+
+            // MAF: line 1 is the version comment, line 2 the column names
+            def maf_lines = path("${study}/data_mutations_dna_rna_germline.txt").readLines()
+            def maf_cols  = maf_lines[1].split('\t') as List
+            def maf_rows  = maf_lines.drop(2).collect { [maf_cols, it.split('\t', -1) as List].transpose().collectEntries() }
+            def somatic   = { s -> maf_rows.findAll { it.Tumor_Sample_Barcode == s && it.Mutation_Status == 'Somatic' } }
+            def germline  = { s -> maf_rows.findAll { it.Tumor_Sample_Barcode == s && it.Mutation_Status == 'Germline' } }
+            // T1_2's somatic sites (create_test_data.sh); 41800000 is also T1's RNA-append site
+            def t1_2_sites = ['30000100', '30000400', '30000401', '41800000']
+
+            // Clinical sample file: 4 '#' rows, then the header
+            def clin_lines = path("${study}/data_clinical_sample.txt").readLines().findAll { !it.startsWith('#') && it.trim() }
+            def clin_cols  = clin_lines[0].split('\t') as List
+            def clin_rows  = clin_lines.drop(1).collect { [clin_cols, it.split('\t', -1) as List].transpose().collectEntries() }
+
+            def linking = path("${study}/util_linking_file.txt").readLines().drop(1)
+            def cases   = { name -> path("${study}/case_lists/cases_${name}.txt").readLines()
+                .find { it.startsWith('case_list_ids:') }.split(':', 2)[1].trim().split('\t') as List }
+            def pcgr    = workflow.trace.succeeded().collect { it.name }.findAll { it.contains(':PCGR ') }
+
+            assertAll(
+                { assert workflow.success },
+                // Each tumour keeps its own somatic calls
+                { assert somatic('T1-2DT').collect { it.Start_Position }.toSet() == t1_2_sites.toSet() },
+                { assert somatic('T1-1DT') && somatic('T1-1DT').every { !(it.Start_Position in t1_2_sites) } },
+                // RNA pairs by sample: T1's RNA-append call at 41800000 never reaches T1-2DT
+                { assert somatic('T1-2DT').every { it['RNA.expressed'] == 'RNA(data=NO)' } : somatic('T1-2DT').collect { it['RNA.expressed'] } },
+                // One CPSR run per patient, its calls under each of the patient's tumours
+                { assert pcgr.size() == 2 && pcgr.count { it.endsWith('(T1)') } == 1 : "PCGR tasks: ${pcgr}" },
+                { assert germline('T1-1DT') && germline('T1-1DT').size() == germline('T1-2DT').size() },
+                // Clinical rows: the genomic sample IDs, under the right patient, with their own TMB
+                { assert clin_rows.collect { [it.SAMPLE_ID, it.PATIENT_ID] }.sort() ==
+                         [['T1-1DT', 'T1'], ['T1-2DT', 'T1'], ['T2-2FDT', 'T2']] },
+                { assert clin_rows.collectEntries { [(it.SAMPLE_ID): it.TMB_PER_MB] } ==
+                         ['T1-1DT': '12.5', 'T1-2DT': '3.4', 'T2-2FDT': '2.1'] },
+                { assert linking.sort() == ['T1\tT1-1DT', 'T1\tT1-2DT', 'T2\tT2-2FDT'] },
+                { assert cases('sequenced').sort() == ['T1-1DT', 'T1-2DT', 'T2-2FDT'] },
+                { assert cases('cna').sort() == ['T1-1DT', 'T1-2DT', 'T2-2FDT'] },
+                { assert cases('sv').sort() == ['T1-1DT', 'T1-2DT', 'T2-2FDT'] },
+                // Only the tumours with RNA are in the expression profile
+                { assert cases('rna_seq_v2_mrna').sort() == ['T1-1DT', 'T2-2FDT'] },
+            )
+        }
+    }
+
+    test("a samplesheet with a repeated sample_id is rejected at start-up") {
+
+        config "tests/nextflow_stub.config"
+        options "-stub-run"
+
+        setup {
+            new File("${outputDir}/../duplicate_samplesheet.csv").text = """\
+group,subject_id,sample_id,folder
+TEST,T1,T1-1DT,${projectDir}/assets/test_data/oncoanalyser_output/TEST/T1
+TEST,T1,T1-1DT,${projectDir}/assets/test_data/oncoanalyser_output/TEST/T1_2
+"""
+        }
+
+        when {
+            params {
+                outdir = "$outputDir"
+                genomic_samplesheet = "${outputDir}/../duplicate_samplesheet.csv"
+            }
+        }
+
+        then {
+            def log = (workflow.stdout + workflow.stderr).join('\n')
+            assertAll(
+                { assert workflow.failed },
+                { assert workflow.trace.tasks().size() == 0 },
+                { assert log.contains('Detected duplicate entries: [sample_id:T1-1DT]') : log },
+            )
+        }
+    }
+}

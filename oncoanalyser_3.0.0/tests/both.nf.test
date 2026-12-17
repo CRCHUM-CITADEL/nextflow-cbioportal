@@ -14,7 +14,7 @@ nextflow_pipeline {
             new File("${outputDir}/../both_samplesheet.csv").text = """\
 group,subject_id,sample_id,folder
 TEST,T1,T1-1DT,${projectDir}/assets/test_data/oncoanalyser_output/TEST/T1
-TEST,T2,T2-T,${projectDir}/assets/test_data/oncoanalyser_output/TEST/T2
+TEST,T2,T2-2FDT,${projectDir}/assets/test_data/oncoanalyser_output/TEST/T2
 """
         }
 
@@ -46,7 +46,7 @@ TEST,T2,T2-T,${projectDir}/assets/test_data/oncoanalyser_output/TEST/T2
                 .findAll { it && !it.endsWith('/') }
                 .collect { it.split('/').last() }
 
-            // Clinical sample file: T1 dedupes to T1-1DT, T2 takes its genomic ID (T2-T); normals are not sample rows
+            // Clinical sample file: exactly the genomic samples (T1-1DT, T2-2FDT), found by submitter_sample_id; normals are not sample rows
             def sample_lines = path("${params.outdir}/TEST/data_clinical_sample.txt").readLines()
                 .findAll { !it.startsWith('#') && it.trim() }
             // sample_lines[0] is column header, rest are data rows
@@ -76,14 +76,14 @@ TEST,T2,T2-T,${projectDir}/assets/test_data/oncoanalyser_output/TEST/T2
                 { assert linking_subjects == ['T1', 'T2'] : "Linking file should contain T1 and T2, got: ${linking_subjects}" },
                 { assert sample_cols.containsAll(attr_cols) : "TMB/HRD columns missing from data_clinical_sample.txt: ${sample_cols}" },
                 { assert attrs_by_sample == ['T1-1DT': ['12.5', 'HIGH', '312', 'HIGH', '0.83', 'HR_deficient', 'BRCA2_type'],
-                                             'T2-T'  : ['2.1', 'LOW', '45', 'LOW', 'NA', 'NA', 'NA']] : "Unexpected sample attributes: ${attrs_by_sample}" },
+                                             'T2-2FDT': ['2.1', 'LOW', '45', 'LOW', 'NA', 'NA', 'NA']] : "Unexpected sample attributes: ${attrs_by_sample}" },
                 // cBioPortal allows one SAMPLE_ATTRIBUTES file per study
                 { assert path("${params.outdir}/TEST").list().collect { it.fileName.toString() }.findAll { it.startsWith('meta_clinical_sample') } == ['meta_clinical_sample.txt'] },
-                { assert data_rows.size() == 2 : "Expected 2 sample rows (T1-1DT, T2-T), got ${data_rows.size()}" },
-                { assert data_rows.count { it.startsWith('T1') } == 1 : "Expected 1 T1 row (deduped tumour)" },
+                { assert data_rows.size() == 2 : "Expected 2 sample rows (T1-1DT, T2-2FDT), got ${data_rows.size()}" },
+                { assert data_rows.count { it.startsWith('T1') } == 1 : "Expected 1 T1 row (only T1-1DT is genomic)" },
                 { assert data_rows.count { it.startsWith('T2') } == 1 : "Expected 1 T2 row" },
-                // Tumour SAMPLE_IDs take the genomic IDs (T2-T, not T2-2FDT), else they match no genomic data
-                { assert sample_ids.sort() == ['T1-1DT', 'T2-T'] : "Unexpected SAMPLE_IDs: ${sample_ids}" },
+                // Genomic sample_id = clinical submitter_sample_id, so the IDs match the genomic data
+                { assert sample_ids.sort() == ['T1-1DT', 'T2-2FDT'] : "Unexpected SAMPLE_IDs: ${sample_ids}" },
                 { assert tar_entries.contains('data_clinical_sample.txt') : "Archive missing data_clinical_sample.txt, got: ${tar_entries}" },
                 { assert tar_entries.contains('data_clinical_patient.txt') : "Archive missing data_clinical_patient.txt, got: ${tar_entries}" },
                 { assert tar_entries.contains('data_timeline.txt') : "Archive missing data_timeline.txt, got: ${tar_entries}" },
@@ -99,7 +99,7 @@ TEST,T2,T2-T,${projectDir}/assets/test_data/oncoanalyser_output/TEST/T2
                          : "Missing group-level signature file(s): " + sig_files.findAll { !path("${params.outdir}/TEST/${it}").exists() } },
                 { assert sig_files.every { f ->
                         def header = path("${params.outdir}/TEST/${f}").readLines()[0]
-                        header.contains('T1-1DT') && header.contains('T2-T')
+                        header.contains('T1-1DT') && header.contains('T2-2FDT')
                   } : "A subject is missing from a group-level signature file" },
                 { assert snapshot(
                     workflow.trace.succeeded().size(),
@@ -119,7 +119,7 @@ TEST,T2,T2-T,${projectDir}/assets/test_data/oncoanalyser_output/TEST/T2
             new File("${outputDir}/../both_samplesheet.csv").text = """\
 group,subject_id,sample_id,folder
 TEST,T1,T1-1DT,${projectDir}/assets/test_data/oncoanalyser_output/TEST/T1
-TEST,T2,T2-T,${projectDir}/assets/test_data/oncoanalyser_output/TEST/T2
+TEST,T2,T2-2FDT,${projectDir}/assets/test_data/oncoanalyser_output/TEST/T2
 """
         }
 

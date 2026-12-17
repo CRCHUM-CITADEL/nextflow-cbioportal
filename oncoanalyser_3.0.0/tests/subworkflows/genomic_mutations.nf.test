@@ -177,4 +177,59 @@ nextflow_workflow {
             assert ran.any { it.contains('MAFSMITH') && !it.contains('DOWNLOAD') } : "MAFSMITH did not run: ${ran}"
         }
     }
+
+    test("Two tumours of one subject — one PCGR run, one MAF per tumour sample") {
+
+        config "tests/nextflow_mutations.config"
+
+        when {
+            params {
+                outdir    = "$outputDir"
+                vep_data  = "${projectDir}/assets/test_data/annotations"
+                pcgr_data = "${projectDir}/assets/test_data/reference"
+            }
+            workflow {
+                """
+                // Each tumour folder has its own germline VCF (same normal); only T1-1DT has RNA
+                input[0] = Channel.of(
+                    [[group: 'TEST', subject: 'T1', sample: 'T1-2DT', pipeline: 'mutation_germline'],
+                     file('${projectDir}/assets/test_data/oncoanalyser_output/TEST/T1_2/purple/T1-T.purple.germline.vcf.gz')],
+                    [[group: 'TEST', subject: 'T1', sample: 'T1-1DT', pipeline: 'mutation_germline'],
+                     file('${projectDir}/assets/test_data/oncoanalyser_output/TEST/T1/purple/T1-T.purple.germline.vcf.gz')]
+                )
+                input[1] = Channel.of(
+                    [[group: 'TEST', subject: 'T1', sample: 'T1-1DT', pipeline: 'mutation'],
+                     file('${projectDir}/assets/test_data/oncoanalyser_output/TEST/T1/purple/T1-T.purple.somatic.vcf.gz')],
+                    [[group: 'TEST', subject: 'T1', sample: 'T1-2DT', pipeline: 'mutation'],
+                     file('${projectDir}/assets/test_data/oncoanalyser_output/TEST/T1_2/purple/T1-T.purple.somatic.vcf.gz')]
+                )
+                input[2] = Channel.of(
+                    [[group: 'TEST', subject: 'T1', sample: 'T1-1DT', pipeline: 'mutation_rna'],
+                     file('${projectDir}/assets/test_data/oncoanalyser_output/TEST/T1/sage_append/T1-T/T1-T.sage.append.vcf.gz')]
+                )
+                input[3] = Channel.of(file('${projectDir}/assets/test_data/annotations'))
+                input[4] = Channel.of(file('${projectDir}/assets/test_data/reference'))
+                input[5] = Channel.of(file('${projectDir}/assets/test_data/clinical'))
+                input[6] = false
+                input[7] = false
+                input[8] = false
+                input[9] = file('${projectDir}/assets/test_data/annotations/biomart_grch38_ensembl_113_test.tsv')
+                """
+            }
+        }
+
+        then {
+            assert workflow.success
+            def ran = workflow.trace.succeeded().collect { it.name }
+            // CPSR once per subject; everything else once per tumour
+            assert ran.count { it.contains('PCGR') } == 1 : "PCGR tasks: ${ran}"
+            assert ran.count { it.contains('MAFSMITH') } == 2
+            assert ran.count { it.contains('INTEGRATE_RNA_VARIANTS') } == 2
+            assert ran.count { it.contains('CONVERT_CPSR_TO_MAF') } == 2
+            // Each output keeps its own sample; the germline TSV reached both
+            assert workflow.out.out.collect { meta, f -> meta.sample }.sort() == ['T1-1DT', 'T1-2DT']
+            assert workflow.out.out.collect { meta, f -> file(f.toString()).name }.sort() ==
+                ['T1-1DT.somatic_rna_germline.maf', 'T1-2DT.somatic_rna_germline.maf']
+        }
+    }
 }

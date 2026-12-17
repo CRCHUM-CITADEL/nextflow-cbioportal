@@ -25,7 +25,7 @@ option_list <- list(
   make_option("--biomarkers", type="character", default=NULL,
               help="biomarkers CSV [OPTIONAL]", metavar="FILE"),
   make_option("--genomic_subjects", type="character", default=NULL,
-              help="TSV with subject_id and sample_id columns from genomic pipeline; filters output to these subjects only [OPTIONAL]", metavar="FILE"),
+              help="TSV with subject_id and sample_id columns from genomic pipeline; output is exactly these samples, each found by submitter_sample_id [OPTIONAL]", metavar="FILE"),
   make_option("--primary_site_map", type="character", default=NULL,
               help="MOHCCN primary site mapping CSV [OPTIONAL]", metavar="FILE"),
   make_option("--specimen_tissue_source_map", type="character", default=NULL,
@@ -79,12 +79,18 @@ cat(sprintf("Output:               %s\n", opt$output))
 cat("==================\n\n")
 
 cat("Reading sample registrations...\n")
-reg  <- read.csv(opt$sample_registrations, header=TRUE)
-link <- reg[is_cbio_sample(reg), ]
-
-# Several samples per patient + specimen (e.g. -1DT, -2DT): keep the first by sample ID
+reg <- read.csv(opt$sample_registrations, header=TRUE)
+if (!is.null(opt$genomic_subjects)) {
+  # The linking file is authoritative: exactly its samples, several per patient or specimen included
+  cat("Linking genomic samples to their registrations...\n")
+  link <- link_genomic_samples(reg, read_genomic_subjects(opt$genomic_subjects))
+} else {
+  link <- reg[is_cbio_sample(reg), ]
+  # Several samples per patient + specimen (e.g. -1DT, -2DT): keep the first by sample ID
+  link <- link[order(link$submitter_sample_id), ]
+  link <- link[!duplicated(link[, c("submitter_donor_id", "submitter_specimen_id")]), ]
+}
 link <- link[order(link$submitter_sample_id), ]
-link <- link[!duplicated(link[, c("submitter_donor_id", "submitter_specimen_id")]), ]
 link$patient <- link$submitter_donor_id
 link$sample  <- link$submitter_sample_id
 
@@ -146,20 +152,6 @@ fallback   <- is.na(m$submitter_primary_diagnosis_id) |
 m$submitter_primary_diagnosis_id[fallback] <- first_diag[m$patient[fallback]]
 
 m <- merge(m, diag, by=c("patient", "submitter_primary_diagnosis_id"), all.x=TRUE)
-
-# ── Filter to genomic subjects (optional): the linking file is authoritative for subjects and sample IDs ──
-if (!is.null(opt$genomic_subjects)) {
-  cat("Reading genomic subjects for filtering...\n")
-  genomic <- read_genomic_subjects(opt$genomic_subjects)
-  m <- m[m$patient %in% genomic$subject_id, ]
-  if (nrow(m) == 0) stop("Error: No clinical subjects match the genomic subjects file.")
-    # Remap sample IDs only for single-sample patients (multi-sample would create duplicate SAMPLE_IDs)
-  sample_map    <- setNames(genomic$sample_id, genomic$subject_id)
-  sample_counts <- table(m$patient)
-  single        <- names(sample_counts[sample_counts == 1])
-  idx           <- m$patient %in% single
-  m$sample[idx] <- sample_map[m$patient[idx]]
-}
 
 
 # ── Treatments (primary treatment only, optional) ─────────────────────────────

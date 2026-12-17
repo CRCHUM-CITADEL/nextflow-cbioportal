@@ -110,8 +110,8 @@ TEST,T2,T2-T,${t2.canonicalPath}
                 // Both subjects have purple/: CNV and mutations run for each
                 { assert ran(/PURPLE_CNV_TO_CBIOPORTAL/).size() == 2 : "CNV tasks: ${ran(/PURPLE_CNV_TO_CBIOPORTAL/)}" },
                 { assert !path("${params.outdir}/TEST/meta_expression.txt").exists() },
-                { assert log.contains('dna-only: sigs/ absent for 1/2 subject(s)') },
-                { assert log.contains('dna-only: PURPLE SV VCF absent for 1/2 subject(s)') },
+                { assert log.contains('dna-only: sigs/ absent for 1/2 sample(s)') },
+                { assert log.contains('dna-only: PURPLE SV VCF absent for 1/2 sample(s)') },
                 { assert !log.contains('dna-only: purple/ absent') },
             )
         }

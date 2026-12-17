@@ -1,0 +1,4 @@
+group,subject_id,sample_id,folder
+TEST,T1,T1-1DT,/nonexistent/oncoanalyser_output/TEST/T1
+TEST,T1,T1-2DT,/nonexistent/oncoanalyser_output/TEST/T1_2
+TEST,T2,T2-2FDT,/nonexistent/oncoanalyser_output/TEST/T2

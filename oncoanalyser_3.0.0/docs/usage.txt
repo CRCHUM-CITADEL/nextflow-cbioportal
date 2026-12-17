@@ -118,21 +118,35 @@ Preparing input data
 
 GENOMIC SAMPLESHEET
 
-  The genomic samplesheet is a CSV with one row per subject.
+  The genomic samplesheet is a CSV with one row per tumour sample.
+  A patient with several sequenced tumours has one row per tumour, all
+  with the same subject_id.
 
   Column       Required  Description
   -----------  --------  ----------------------------------------
   group        Yes       Study/cohort identifier (no spaces)
-  subject_id   Yes       Patient/subject identifier
-  sample_id    Yes       Sample base name used in output filenames
-  folder       Yes       Absolute path to oncoanalyser output dir
+  subject_id   Yes       Patient: the clinical submitter_donor_id
+  sample_id    Yes       The DNA tumour's clinical submitter_sample_id;
+                         unique in the samplesheet
+  folder       Yes       Absolute path to this tumour's oncoanalyser
+                         output dir; unique in the samplesheet
 
-  Example:
+  Example (PATIENT1 has two tumours):
 
     group,subject_id,sample_id,folder
-    COHORT1,PATIENT1,SAMPLE1,/data/oncoanalyser_output/COHORT1/PATIENT1
-    COHORT1,PATIENT2,SAMPLE2,/data/oncoanalyser_output/COHORT1/PATIENT2
-    COHORT2,PATIENT3,SAMPLE3,/data/oncoanalyser_output/COHORT2/PATIENT3
+    COHORT1,PATIENT1,PATIENT1-1DT,/data/oncoanalyser_output/COHORT1/PATIENT1_A
+    COHORT1,PATIENT1,PATIENT1-2DT,/data/oncoanalyser_output/COHORT1/PATIENT1_B
+    COHORT1,PATIENT2,PATIENT2-1FDT,/data/oncoanalyser_output/COHORT1/PATIENT2
+
+  A repeated sample_id or folder stops the run at start-up. Each tumour's
+  mutations are paired only with the RNA and germline files in its own
+  folder; the germline calls (CPSR) run once per subject, since a
+  patient's tumours share one normal, and are reported under each tumour.
+
+  In "both" mode, and in "clinical" mode with --genomic_samplesheet, each
+  sample_id must be a Total DNA tumour row of sample_registrations whose
+  submitter_donor_id is the row's subject_id; otherwise the run stops and
+  names the offending IDs.
 
   Expected folder layout:
 
@@ -160,7 +174,9 @@ GENOMIC SAMPLESHEET
 
     File naming: The pipeline resolves files using subject_id (from the
     samplesheet), not sample_id. For example, if subject_id=PATIENT1,
-    the pipeline looks for PATIENT1-T.purple.somatic.vcf.gz.
+    the pipeline looks for PATIENT1-T.purple.somatic.vcf.gz (normal column
+    PATIENT1-N). Two tumours of PATIENT1 therefore need two folders, each
+    with PATIENT1-T.* files.
 
 CLINICAL SAMPLESHEET
 
@@ -200,9 +216,10 @@ CLINICAL SAMPLESHEET
 SAMPLE REGISTRATIONS FILE (optional, template mode only)
 
   A sample_registrations.csv used to generate minimal clinical files when
-  no clinical_samplesheet is provided. The pipeline keeps sample_type=Total DNA
-  rows with tumour_normal_designation=Tumour to derive the patient → sample
-  mapping. Germline normals (Buffy coat, Whole blood, ...) are patient-level
+  no clinical_samplesheet is provided. With a genomic samplesheet, the sample
+  rows are exactly its sample_ids (see GENOMIC SAMPLESHEET). Without one, the
+  pipeline keeps sample_type=Total DNA rows with tumour_normal_designation=Tumour,
+  the first sample per specimen. Germline normals (Buffy coat, Whole blood, ...) are patient-level
   context only and are never emitted as samples.
 
     program_id,sample_type,specimen_tissue_source,...,submitter_donor_id,submitter_sample_id,tumour_normal_designation
@@ -222,7 +239,10 @@ GENOMIC SAMPLESHEET
         -o samplesheet.csv
 
     Scans the input directory for *_WGTS/ folders and produces a CSV
-    with columns: group, subject_id, sample_id, folder.
+    with columns: group, subject_id, sample_id, folder. It writes
+    sample_id as <subject_id>-T: replace it with the tumour's clinical
+    submitter_sample_id before a "both" run, and add one row per extra
+    tumour folder.
 
   For DRAGEN DNA/RNA output (directories with dna/ and rna/ subfolders):
 
@@ -519,12 +539,12 @@ CLINICAL MODE
     - Only subject_id and sample_id are read. The folder column is not
       opened, so no oncoanalyser output is needed and no genomic task
       runs.
-    - Every clinical output -- patient, sample and timeline -- keeps
-      only subjects whose subject_id is in the samplesheet. The run
-      fails if none match.
-    - A subject with one tumour sample takes the samplesheet's
-      sample_id as SAMPLE_ID, so it matches the genomic files. A
-      subject with several keeps its clinical sample IDs.
+    - Sample rows are exactly the samplesheet's sample_ids, each found
+      as a submitter_sample_id (several tumours per subject included),
+      so SAMPLE_IDs match the genomic files. Patient and timeline
+      outputs keep only those samples' subjects. The run fails on a
+      sample_id that is missing, is not a Total DNA tumour, or belongs
+      to another donor.
     - Per-subject slices <study_id>/<subject>/<sample_id>.data_clinical_
       {sample,patient}.txt are written, as in both mode.
     - Also applies to the template variant below.
@@ -728,9 +748,9 @@ MEMORY OR TIME ERRORS
 
 MISSING INPUT FILES
 
-  Symptom: Warnings like "File not found for PATIENT1 (mutation ...)"
+  Symptom: Warnings like "File not found for PATIENT1-1DT (mutation ...)"
 
-  Cause: Expected file does not exist in the subject's output folder.
+  Cause: Expected file does not exist in that sample's output folder.
 
   Fix: Check the folder layout matches the expected structure above.
   Missing files are skipped -- the pipeline processes available modalities.

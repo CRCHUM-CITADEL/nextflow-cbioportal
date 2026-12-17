@@ -2,7 +2,7 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "https://raw.githubusercontent.com/CRCHUM-CITADEL/nextflow-cbioportal/assets/schema_genomic_input.json",
     "title": "CRCHUM-CITADEL/nextflow-cbioportal genomic pipeline parameters",
-    "description": "One row per subject. The folder column points to the oncoanalyser output directory for that subject; all modality files are resolved relative to it.",
+    "description": "One row per tumour sample. subject_id is the patient (clinical submitter_donor_id), sample_id the DNA tumour's submitter_sample_id, and folder that tumour's oncoanalyser output directory; all modality files are resolved relative to it.",
     "type": "array",
     "items": {
         "type": "object",
@@ -27,10 +27,11 @@
             },
             "folder": {
                 "type": "string",
-                "errorMessage": "folder must be provided — path to the oncoanalyser output directory for this subject",
+                "errorMessage": "folder must be provided — path to the oncoanalyser output directory for this tumour sample",
                 "meta": "folder"
             }
         },
         "required": ["group", "subject_id", "sample_id", "folder"]
-    }
+    },
+    "allOf": [{ "uniqueEntries": ["sample_id"] }, { "uniqueEntries": ["folder"] }]
 }

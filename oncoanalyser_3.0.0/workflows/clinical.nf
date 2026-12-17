@@ -4,6 +4,27 @@ include { CLINICAL_AGGREGATE } from '../subworkflows/local/clinical_aggregate'
 include { GENERATE_META_FILE } from '../modules/local/generate_meta_file'
 include { GENERATE_CLINICAL_TEMPLATE } from '../modules/local/generate_clinical_template'
 
+// Same rule as link_genomic_samples() in bin/clinical_common.R: exactly the genomic samples, found by submitter_sample_id
+// Logged too: raised inside an operator, the error's own message only reaches nextflow.log
+def linkFail(what, ids) {
+    def msg = "Genomic sample_id(s) ${what}: ${(ids as List).toSorted().unique().join(', ')}"
+    log.error(msg)
+    error(msg)
+}
+
+def linkGenomicSamples(rows, sample_to_subject) {
+    def by_id = rows.groupBy { row -> row.submitter_sample_id }
+    def missing = sample_to_subject.keySet().findAll { id -> !by_id.containsKey(id) }
+    if (missing) linkFail('not found in sample_registrations submitter_sample_id', missing)
+    def linked = sample_to_subject.keySet().collect { id -> by_id[id][0] }.sort { row -> row.submitter_sample_id }
+    def not_tumour = linked.findAll { row -> !(row.sample_type == 'Total DNA' && row.tumour_normal_designation == 'Tumour') }
+    if (not_tumour) linkFail('not registered as a Total DNA tumour', not_tumour*.submitter_sample_id)
+    def other_donor = linked.findAll { row -> row.submitter_donor_id != sample_to_subject[row.submitter_sample_id] }
+    if (other_donor) linkFail('registered to a donor other than their subject_id', other_donor*.submitter_sample_id)
+    return linked
+}
+
+
 // ── Main workflow ──
 
 workflow CLINICAL {
@@ -37,28 +58,26 @@ workflow CLINICAL {
             if (sample_registrations instanceof CharSequence) {
                 log.info "No clinical samplesheet provided. Generating template clinical files from sample_registrations."
 
-                // subject_id → genomic sample_id, or [:] when there is no genomic filter
+                // genomic sample_id → subject_id, or [:] when there is no genomic filter
                 ch_genomic_map = genomic_subjects.map { gs ->
                     gs ? file(gs).readLines().drop(1).findAll { it.trim() }
-                            .collectEntries { line -> def f = line.split('\t'); [(f[0]): f[1]] }
+                            .collectEntries { line -> def f = line.split('\t'); [(f[1]): f[0]] }
                        : [:]
                 }
 
                 ch_linking = Channel.fromPath(sample_registrations)
                     .splitCsv(header: true, sep: ',')
-                    .filter { row -> row.sample_type == "Total DNA" &&
-                        row.tumour_normal_designation == "Tumour" }
                     .toSortedList { a, b -> a.submitter_sample_id <=> b.submitter_sample_id }
-                    .map { rows -> [rows.unique { [it.submitter_donor_id, it.submitter_specimen_id] }] }
+                    .map { rows -> [rows] }
                     .combine(ch_genomic_map)
-                    // Same rule as build_clinical_table.R: keep genomic subjects; single-sample ones adopt the genomic sample_id.
+                    // With genomic samples: exactly those; without: every DNA tumour, first sample per specimen
                     .flatMap { rows, gmap ->
-                        def kept   = gmap ? rows.findAll { gmap.containsKey(it.submitter_donor_id) } : rows
-                        def counts = kept.countBy { it.submitter_donor_id }
+                        def kept = gmap ? linkGenomicSamples(rows, gmap)
+                            : rows.findAll { row -> row.sample_type == "Total DNA" && row.tumour_normal_designation == "Tumour" }
+                                  .unique { row -> [row.submitter_donor_id, row.submitter_specimen_id] }
                         kept.collect { row ->
-                            def remap = gmap && counts[row.submitter_donor_id] == 1
                             [subject     : row.submitter_donor_id,
-                             sample      : remap ? gmap[row.submitter_donor_id] : row.submitter_sample_id,
+                             sample      : row.submitter_sample_id,
                              sample_type : "Primary"]
                         }
                     }

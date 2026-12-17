@@ -28,10 +28,19 @@ workflow GENOMIC_MUTATIONS {
         ch_pcgr_data     = needs_pcgr     ? DOWNLOAD_PCGR(ch_has_work).data_dir.first()      : pcgr_data.first()
         ch_mafsmith_data = needs_mafsmith ? DOWNLOAD_MAFSMITH(ch_has_work).data_dir.first()  : mafsmith_data.first()
 
-        // PURPLE's germline calls go to CPSR unfiltered; PCGR keeps only the normal column.
-        ger_dna_index = BCFTOOLS_INDEX(ger_dna_vcf).tbi
+        // One CPSR run per subject: a patient's tumours share one normal, so use the lowest sample_id's germline VCF
+        ger_dna_vcf_per_subject = ger_dna_vcf
+            .map { meta, vcf -> tuple(meta.subject, meta, vcf) }
+            .groupTuple()
+            .map { _subject, metas, vcfs ->
+                def i = (0..<metas.size()).min { k -> metas[k].sample.toString() }
+                tuple(metas[i], vcfs[i])
+            }
 
-        ger_dna_vcf_with_index = ger_dna_vcf
+        // PURPLE's germline calls go to CPSR unfiltered; PCGR keeps only the normal column.
+        ger_dna_index = BCFTOOLS_INDEX(ger_dna_vcf_per_subject).tbi
+
+        ger_dna_vcf_with_index = ger_dna_vcf_per_subject
             .join(ger_dna_index)
             .map { meta, filepath, index -> tuple(meta, filepath, index) }
 
@@ -41,16 +50,11 @@ workflow GENOMIC_MUTATIONS {
             ch_pcgr_data
         ).tsv
 
-        // add germinal_sample to somatic meta so mafsmith can set the normal sample column
+        // A tumour without a germline VCF in its own folder gets no somatic MAF (paired by sample)
         som_dna_vcf_input = som_dna_vcf
-            .map { meta, vcf -> tuple(meta.subject, meta, vcf) }
-            .join(
-                ger_dna_vcf.map { meta, vcf -> tuple(meta.subject, meta) }
-            )
-            .map { subject, som_meta, som_vcf, ger_meta ->
-                def meta = som_meta + [germinal_sample: ger_meta.sample]
-                return tuple(meta, som_vcf)
-            }
+            .map { meta, vcf -> tuple(meta.sample, meta, vcf) }
+            .join(ger_dna_vcf.map { meta, _vcf -> tuple(meta.sample, true) })
+            .map { _sample, meta, vcf, _has_germline -> tuple(meta, vcf) }
 
         MAFSMITH(
             som_dna_vcf_input,
@@ -62,19 +66,21 @@ workflow GENOMIC_MUTATIONS {
             return tuple(meta, maf)
         }
 
-        // Every DNA MAF goes on, with its RNA-append VCF if any (remainder join: a plain join dropped DNA-only subjects)
+        // Every DNA MAF goes on, with its own folder's RNA-append VCF if any (keyed by sample; remainder keeps DNA-only)
         som_rna_dna_tuple = som_dna_maf
-            .map { meta, maf -> tuple(meta.subject, [meta, maf]) }
-            .join(som_rna_vcf.map { meta, vcf -> tuple(meta.subject, [meta, vcf]) }, remainder: true)
-            .filter { subject, dna, rna -> dna != null }
-            .map { subject, dna, rna -> tuple(subject, rna ? rna[0] : dna[0], rna ? rna[1] : [], dna[0], dna[1]) }
+            .map { meta, maf -> tuple(meta.sample, [meta, maf]) }
+            .join(som_rna_vcf.map { meta, vcf -> tuple(meta.sample, [meta, vcf]) }, remainder: true)
+            .filter { _sample, dna, _rna -> dna != null }
+            .map { sample, dna, rna -> tuple(sample, rna ? rna[0] : dna[0], rna ? rna[1] : [], dna[0], dna[1]) }
 
         som_dna_rna_maf = INTEGRATE_RNA_VARIANTS(som_rna_dna_tuple)
 
+        // The subject's one CPSR result goes to each of its tumour MAFs (combine: a join would match only one)
         som_dna_maf_tsv = som_dna_rna_maf
             .map { meta, file -> return tuple(meta.subject, meta, file) }
-            .join(
-                ger_dna_tsv.map { meta, file -> return tuple(meta.subject, meta, file) }
+            .combine(
+                ger_dna_tsv.map { meta, file -> return tuple(meta.subject, meta, file) },
+                by: 0
             )
 
         cbioportal_genomic_mutation_files = CONVERT_CPSR_TO_MAF(som_dna_maf_tsv)

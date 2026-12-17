@@ -215,14 +215,14 @@ nextflow_workflow {
 
             def sample_lines = path("${params.outdir}/TEST/data_clinical_sample.txt").readLines()
                 .findAll { !it.startsWith('#') && it.trim() }
-            // T1-1DT and T1-2DT share a specimen: only T1-1DT is kept; the T1-1DN normal is no row
-            assert sample_lines.size() == 2 : "Expected column header + 1 sample data row (T1 tumour), got ${sample_lines.size()} non-comment lines"
+            // T1-1DT and T1-2DT share a specimen; both are genomic samples, so both are rows. The T1-1DN normal is no row
+            assert sample_lines.size() == 3 : "Expected column header + 2 sample data rows (T1 tumours), got ${sample_lines.size()} non-comment lines"
             assert sample_lines.drop(1).every { it.startsWith('T1') } : "Expected T1 data rows, got: ${sample_lines.drop(1)}"
 
-            // A single-sample patient adopts the genomic sample ID
+            // Exactly the genomic samples, found by submitter_sample_id
             def sc_cols = sample_lines[0].split('\t') as List
             def ids     = sample_lines.drop(1).collect { it.split('\t', -1)[sc_cols.indexOf('SAMPLE_ID')] }
-            assert ids.sort() == ['T1-WGS'] : "Expected the tumour remapped to T1-WGS, got: ${ids}"
+            assert ids.sort() == ['T1-1DT', 'T1-2DT'] : "Expected both T1 tumours, got: ${ids}"
 
             // Timeline file should also be filtered to T1 only
             def tl_lines = path("${params.outdir}/TEST/data_timeline.txt").readLines()

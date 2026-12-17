@@ -222,6 +222,52 @@ ORPHAN5P_	NONE	chr21	chr21	43000000	43500000	-1	1	KNOWN	CANONICAL	ENST0000039933
 _	NONE	chr21	chr21	43800000	43900000	1	-1	CANONICAL	CANONICAL			0	0	DEL	3	0	0	10	10	120	120	0
 EOF
 
+echo "--- Creating T1_2 fixtures (second tumour of T1: DNA only) ---"
+# Own folder, same oncoanalyser names (T1-T / T1-N): files are found by the subject, the folder tells tumours apart
+
+# PURPLE somatic VCF (T1_2): 41800000 is T1's RNA-append site, so RNA evidence crossing tumours would show; 30000400/401 is a DBS
+make_vcf "${BASE}/oncoanalyser_output/TEST/T1_2/purple/T1-T.purple.somatic.vcf.gz" \
+"$(purple_somatic_header T1)
+chr21	30000100	.	A	G	57	PASS	DP=90;PURPLE_AF=0.30;PURPLE_CN=2;PURPLE_VCN=0.60;PURPLE_MACN=1;SUBCL=0	GT:AD:DP	0/0:45,0:45	0/1:40,18:58
+chr21	30000400	.	G	T	59	PASS	DP=94;PURPLE_AF=0.31;PURPLE_CN=2;PURPLE_VCN=0.62;PURPLE_MACN=1;SUBCL=0	GT:AD:DP	0/0:47,0:47	0/1:41,19:60
+chr21	30000401	.	C	A	61	PASS	DP=96;PURPLE_AF=0.32;PURPLE_CN=2;PURPLE_VCN=0.64;PURPLE_MACN=1;SUBCL=0	GT:AD:DP	0/0:48,0:48	0/1:42,20:62
+chr21	41800000	.	C	T	63	PASS	DP=100;PURPLE_AF=0.33;PURPLE_CN=2;PURPLE_VCN=0.66;PURPLE_MACN=1;SUBCL=0	GT:AD:DP	0/0:50,0:50	0/1:44,22:66
+"
+
+# PURPLE germline VCF (T1_2): same normal as T1, so the same calls
+mkdir -p "${BASE}/oncoanalyser_output/TEST/T1_2/purple"
+cp "${BASE}/oncoanalyser_output/TEST/T1/purple/T1-T.purple.germline.vcf.gz" \
+   "${BASE}/oncoanalyser_output/TEST/T1/purple/T1-T.purple.germline.vcf.gz.tbi" \
+   "${BASE}/oncoanalyser_output/TEST/T1_2/purple/"
+
+# PURPLE SV VCF (T1_2): one PASS PRDM15-PFKL pair at its own coordinates
+make_vcf "${BASE}/oncoanalyser_output/TEST/T1_2/purple/T1-T.purple.sv.vcf.gz" \
+"$(purple_sv_header T1)
+chr21	41810000	SV_T12_1o	G	G[chr21:44310000[	1100	PASS	SVTYPE=BND;MATEID=SV_T12_1h;PURPLE_AF=0.25,0.22;PURPLE_CN=2.6,2.3;PURPLE_CN_CHANGE=0.6,0.5;PURPLE_JCN=0.6	GT:DF:SF:VF	./.:0:0:0	./.:4:3:7
+chr21	44310000	SV_T12_1h	T	]chr21:41810000]T	1100	PASS	SVTYPE=BND;MATEID=SV_T12_1o;PURPLE_AF=0.22,0.25;PURPLE_CN=2.3,2.6;PURPLE_CN_CHANGE=0.5,0.6;PURPLE_JCN=0.6	GT:DF:SF:VF	./.:0:0:0	./.:4:3:7
+"
+
+# PURPLE somatic CNV segments + gene CNV (T1_2)
+cat > "${BASE}/oncoanalyser_output/TEST/T1_2/purple/T1-T.purple.cnv.somatic.tsv" << 'EOF'
+chromosome	start	end	copyNumber	bafCount	observedBAF	baf	depthWindowCount	gcContent	method	minStart	maxStart
+chr21	10000000	25000000	2.0	140	0.50	0.50	190	0.42	PCNI	9990000	10010000
+chr21	25000000	41000000	2.9	170	0.49	0.49	260	0.43	PCNI	24990000	25010000
+chrX	49000000	51000000	1.0	110	0.50	0.50	160	0.42	PCNI	48990000	49010000
+EOF
+
+cat > "${BASE}/oncoanalyser_output/TEST/T1_2/purple/T1-T.purple.cnv.gene.tsv" << 'EOF'
+gene	chromosome	start	end	minCopyNumber	maxCopyNumber	unused1	unused2	unused3	unused4	unused5	unused6	unused7	unused8	unused9	unused10	unused11	unused12	unused13
+PRDM15	chr21	41798225	41879482	2.0	2.2	0	0	0	0	0	0	0	0	0	0	0	0	0
+PFKL	chr21	44300051	44327376	2.9	3.1	0	0	0	0	0	0	0	0	0	0	0	0	0
+HUNK	chr21	31873020	32044633	2.9	3.0	0	0	0	0	0	0	0	0	0	0	0	0	0
+EOF
+
+# PURPLE purity (T1_2): its own TMB/TML; no CHORD, isofox, sage_append or sigs
+cat > "${BASE}/oncoanalyser_output/TEST/T1_2/purple/T1-T.purple.purity.tsv" << 'EOF'
+purity	ploidy	gender	status	msIndelsPerMb	msStatus	tml	tmlStatus	tmbPerMb	tmbStatus
+0.60	2.1	MALE	PASS	0.10	MSS	80	LOW	3.4	LOW
+EOF
+
 echo "--- Creating T2 fixtures ---"
 
 # PURPLE somatic VCF (T2) — DBS pairs at 200/201 and 400/401

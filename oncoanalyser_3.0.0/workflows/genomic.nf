@@ -24,20 +24,20 @@ include { isDnaOnly                    } from '../subworkflows/local/utils'
 def findOncoFile(meta, path_str, label) {
     def f = file(path_str, checkIfExists: false)
     if (!f.exists() || f.isEmpty()) {
-        log.warn "File not found for ${meta.subject} (${label}): ${path_str}"
+        log.warn "File not found for ${meta.sample} (${label}): ${path_str}"
         return null
     }
     return f
 }
 
 
-// False only under dna-only when <folder>/<rel> is absent: that step is skipped for the subject.
+// False only under dna-only when <folder>/<rel> is absent: that step is skipped for the sample.
 def hasOncoOutput(meta, rel) {
     return !isDnaOnly() || file("${meta.folder}/${rel}", checkIfExists: false).exists()
 }
 
 
-// [meta + [pipeline: p], <folder>/<rel>] per subject that has the file; `gate` (dna-only) skips subjects lacking it. {s} = subject
+// [meta + [pipeline: p], <folder>/<rel>] per sample that has the file; `gate` (dna-only) skips samples lacking it. {s} = subject (oncoanalyser file prefix)
 def oncoInput(ch_samples, rel, pipeline, label, gate = null) {
     return ch_samples
         .filter { meta -> gate == null || hasOncoOutput(meta, gate.replace('{s}', meta.subject)) }
@@ -49,7 +49,7 @@ def oncoInput(ch_samples, rel, pipeline, label, gate = null) {
 }
 
 
-// dna-only inputs: label, path relative to the subject folder, steps skipped without it.
+// dna-only inputs: label, path relative to the sample folder, steps skipped without it.
 def dnaOnlyInputs(meta) {
     return [
         [label: 'purple/',            rel: 'purple',                                     steps: 'copy number, SVs, mutations and DBS/ID signatures'],
@@ -59,7 +59,7 @@ def dnaOnlyInputs(meta) {
 }
 
 
-// Subjects of the previous run, from its linking file; call before ch_linking_file overwrites it
+// Samples of the previous run, from its linking file; call before ch_linking_file overwrites it
 def previousCohort(group) {
     def linking = file("${params.outdir}/${group}/util_linking_file.txt", checkIfExists: false)
     if (!linking.exists()) {
@@ -68,7 +68,7 @@ def previousCohort(group) {
     return linking.readLines()
         .drop(1)
         .findAll { line -> line?.trim() }
-        .collect { line -> line.split('\t')[0] }
+        .collect { line -> line.split('\t')[1] }
         .toSet()
 }
 
@@ -95,7 +95,7 @@ workflow GENOMIC {
 
         ch_versions = channel.empty()
 
-        // ── Parse samplesheet: one row per subject; files resolve relative to its folder ──
+        // ── Parse samplesheet: one row per tumour sample (subject = patient); files resolve relative to its folder ──
 
         ch_samples = samplesheet_list
             .map { rec ->
@@ -107,16 +107,16 @@ workflow GENOMIC {
                 ]
             }
 
-        // A subject dropped from the samplesheet leaves the study; read the old cohort before it is overwritten
+        // A sample dropped from the samplesheet leaves the study; read the old cohort before it is overwritten
         previous_cohort = previousCohort("${params.study_id}")
 
         ch_samples
-            .map { meta -> meta.subject }
+            .map { meta -> meta.sample }
             .toList()
-            .subscribe { subjects ->
-                def dropped = (previous_cohort - (subjects as Set)).sort()
+            .subscribe { samples ->
+                def dropped = (previous_cohort - (samples as Set)).sort()
                 if (dropped) {
-                    log.warn "Subject(s) ${dropped.join(', ')} were in the previous run of study " +
+                    log.warn "Sample(s) ${dropped.join(', ')} were in the previous run of study " +
                              "${params.study_id} but are not in this samplesheet. The samplesheet defines the " +
                              "cohort, so they will NOT appear in the merged study files, even though their " +
                              "output folders remain on disk."
@@ -147,7 +147,7 @@ workflow GENOMIC {
                     'cnv (PURPLE gene)')
                 def purity = file("${meta.folder}/purple/${meta.subject}-T.purple.purity.tsv", checkIfExists: false)
                 if (!purity.exists() || purity.isEmpty()) {
-                    log.warn "No PURPLE purity file for ${meta.subject}; chrX/chrY will use a diploid baseline"
+                    log.warn "No PURPLE purity file for ${meta.sample}; chrX/chrY will use a diploid baseline"
                     purity = []
                 }
                 (somatic && gene) ? [meta + [pipeline: 'cnv'], somatic, gene, purity] : null
@@ -177,17 +177,17 @@ workflow GENOMIC {
                 def purity = file("${meta.folder}/purple/${meta.subject}-T.purple.purity.tsv", checkIfExists: false)
                 def chord  = file("${meta.folder}/chord/${meta.subject}-T.chord.prediction.tsv", checkIfExists: false)
                 if (!purity.exists() || purity.isEmpty()) {
-                    log.warn "No PURPLE purity file for ${meta.subject}; TMB/TML will be NA"
+                    log.warn "No PURPLE purity file for ${meta.sample}; TMB/TML will be NA"
                     purity = []
                 }
                 if (!chord.exists() || chord.isEmpty()) {
-                    log.warn "No CHORD prediction file for ${meta.subject}; HRD will be NA"
+                    log.warn "No CHORD prediction file for ${meta.sample}; HRD will be NA"
                     chord = []
                 }
                 [meta + [pipeline: 'sample_attributes'], purity, chord]
             }
 
-        // dna-only: one summary line per oncoanalyser input absent for some subjects
+        // dna-only: one summary line per oncoanalyser input absent for some samples
         if (isDnaOnly()) {
             ch_samples
                 .flatMap { meta -> dnaOnlyInputs(meta).collect { input -> [input.label, input.steps, hasOncoOutput(meta, input.rel) ? 0 : 1] } }
@@ -195,7 +195,7 @@ workflow GENOMIC {
                 .subscribe { label, steps, missing ->
                     def n = missing.sum()
                     if (n > 0) {
-                        log.warn "dna-only: ${label} absent for ${n}/${missing.size()} subject(s); ${steps} skipped for those"
+                        log.warn "dna-only: ${label} absent for ${n}/${missing.size()} sample(s); ${steps} skipped for those"
                     }
                 }
         }

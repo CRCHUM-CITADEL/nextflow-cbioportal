@@ -7,6 +7,7 @@ Usage: screen_samples.py <screening.csv> <samplesheet.csv> [--exclude-reasons a,
 
 Screening file: `;`-separated (`,` and tab also accepted), optional UTF-8 BOM, with columns `sample_id`,
 `exclude_reasons` (`|`- or `,`-joined reason tokens) and `rna_inconclusive` (`yes` = bad RNA quality).
+The reason `bad_rna` also means bad RNA quality; it never excludes the sample unless listed in --exclude-reasons.
 The `status` column is ignored: what happens to a sample depends only on its reasons.
 
 Sample matching: a screening `sample_id` (case-insensitive) matches the samplesheet sample_id, the
@@ -26,6 +27,7 @@ import sys
 from sample_ids import sample_keys
 
 NEEDED = ["sample_id", "exclude_reasons", "rna_inconclusive"]
+RNA_BAD_REASONS = {"bad_rna"}  # reasons that only mark the RNA as bad, like rna_inconclusive = yes
 
 
 def tokens(value):
@@ -99,7 +101,8 @@ def main():
                 reasons += [r for r in screening[k]["reasons"] if r not in reasons]
                 rna_bad |= screening[k]["rna_bad"]
             low = {r.lower() for r in reasons}
-            unknown.update(r for r in reasons if r.lower() not in exclude | drop_fusions)
+            rna_bad |= bool(low & RNA_BAD_REASONS)
+            unknown.update(r for r in reasons if r.lower() not in exclude | drop_fusions | RNA_BAD_REASONS)
             action = "exclude" if low & exclude else "drop_fusions" if low & drop_fusions else "keep"
             counts[action] += 1
             n_rna += rna_bad

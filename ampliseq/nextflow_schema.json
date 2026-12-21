@@ -165,11 +165,11 @@
             "type": "string",
             "format": "file-path",
             "exists": true,
-            "description": "Combined sample QC CSV (';'-separated: sample_id, exclude_reasons, rna_inconclusive). Samples with a reason in screening_exclude_reasons are left out of the study; samples with a reason in screening_drop_fusion_reasons lose their fusions and are not profiled for SV; rna_inconclusive = yes adds RNA_QUALITY = Bad. Unset = no screening."
+            "description": "Combined sample QC CSV (';'-separated: sample_id, exclude_reasons, rna_inconclusive). Samples with a reason in screening_exclude_reasons are left out of the study; samples with a reason in screening_drop_fusion_reasons lose their fusions and are not profiled for SV; rna_inconclusive = yes or the reason bad_rna adds RNA_QUALITY = Bad. Unset = no screening."
         },
         "screening_exclude_reasons": {
             "type": "string",
-            "default": "repeat,low_target_coverage,QC_metrics_missing,QC_metrics_not_found,bad_rna",
+            "default": "repeat,low_target_coverage,QC_metrics_missing,QC_metrics_not_found",
             "description": "Comma-separated screening reasons that exclude a sample from the study."
         },
         "screening_drop_fusion_reasons": {

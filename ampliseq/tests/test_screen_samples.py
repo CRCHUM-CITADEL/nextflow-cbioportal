@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 SCRIPT = Path(__file__).parent.parent / "bin" / "screen_samples.py"
-EXCLUDE = "repeat,low_target_coverage,QC_metrics_missing,QC_metrics_not_found,bad_rna"
+EXCLUDE = "repeat,low_target_coverage,QC_metrics_missing,QC_metrics_not_found"
 DROP_SV = "No_supporting_reads_info,No_supporting_reads_for_fusion"
 
 
@@ -78,3 +78,11 @@ def test_missing_column_fails(tmp_path):
     res = subprocess.run([sys.executable, str(SCRIPT), str(screening), str(sheet)], capture_output=True, text=True)
     assert res.returncode != 0
     assert "exclude_reasons" in res.stderr
+
+
+def test_bad_rna_reason_keeps_sample_and_marks_rna(tmp_path):
+    text = HEADER + "23BM1-1-A01-1;EXCLUDE;bad_rna;;;\r\n23BM2-1-A01-1;EXCLUDE;Bad_RNA|No_supporting_reads_info;;;\r\n"
+    rows, res = run(tmp_path, text, [("23bm1_1001", "1001_23BM1-1-A01-1"), ("23bm2_1002", "1002_23BM2-1-A01-1")])
+    assert (rows["23bm1_1001"]["action"], rows["23bm1_1001"]["rna_bad"]) == ("keep", "true")
+    assert (rows["23bm2_1002"]["action"], rows["23bm2_1002"]["rna_bad"]) == ("drop_fusions", "true")
+    assert "WARNING" not in res.stderr

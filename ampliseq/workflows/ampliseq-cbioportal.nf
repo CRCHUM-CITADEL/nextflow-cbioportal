@@ -47,12 +47,15 @@ workflow AMPLISEQ_CBIOPORTAL {
     }
 
     // -------------------------------------------------------------------------
-    // Linking file: a sample whose subject has no row would keep its anonymised ID, so it is dropped
+    // Linking file (keys: accessions or run names, 23BM003644-1-AC01-5): an unlinked run keeps its anon ID, so it is dropped
     // -------------------------------------------------------------------------
-    def linked_subjects = file(params.linking_file, checkIfExists: true).readLines().drop(1)
+    def linking_keys = file(params.linking_file, checkIfExists: true).readLines().drop(1)
         .collect { line -> line.split('\t')[0].trim().toUpperCase() }.findAll { it } as Set
+    def linked_accessions = linking_keys.collect { key -> key.replaceFirst(/-.*$/, '') } as Set
     ch_samplesheet_linking = ch_samplesheet.branch { row ->
-        linked: row.subject_id.trim().toUpperCase() in linked_subjects
+        linked: row.subject_id.trim().toUpperCase() in linked_accessions ||
+            [row.sample_id, file(row.folder_location).name, file(row.folder_location).name.replaceFirst(/^\d+_/, '')]
+                .any { name -> name.trim().toUpperCase() in linking_keys }
         unlinked: true
     }
     ch_samplesheet_linking.unlinked
@@ -60,7 +63,7 @@ workflow AMPLISEQ_CBIOPORTAL {
         .collectFile(name: 'unlinked_samples.tsv', storeDir: "${params.outdir}/qc", newLine: true,
                      seed: "sample_id\tsubject_id\tfolder_location", sort: true)
     ch_samplesheet_linking.unlinked.count().subscribe { n ->
-        if (n) log.warn "${n} sample(s) dropped: subject not in the linking file (see ${params.outdir}/qc/unlinked_samples.tsv)"
+        if (n) log.warn "${n} sample(s) dropped: neither run nor accession in the linking file (see ${params.outdir}/qc/unlinked_samples.tsv)"
     }
 
     // Wrapped in a list so combine does not flatten the ID list into the row
@@ -138,9 +141,9 @@ workflow AMPLISEQ_CBIOPORTAL {
     // -------------------------------------------------------------------------
     ch_linking = Channel.value(file(params.linking_file))
 
-    // Collect subject_id→sample_id pairs (subject_id uppercased to match linking file)
+    // Collect subject_id, sample_id, folder name per run (subject_id uppercased to match linking file)
     ch_samplesheet_pairs = ch_samplesheet_kept
-        .map { row -> "${row.subject_id.toUpperCase()}\t${row.sample_id}" }
+        .map { row -> "${row.subject_id.toUpperCase()}\t${row.sample_id}\t${file(row.folder_location).name}" }
         .collectFile(name: 'samplesheet_pairs.txt', newLine: true)
 
     FILTER_LINKING(ch_samplesheet_pairs, ch_linking)

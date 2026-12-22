@@ -15,10 +15,10 @@ nextflow_process {
                 """
                 file("${params.outdir}/fl").mkdirs()
                 file("${params.outdir}/fl/pairs.txt").text =
-                    'SUBJ_A\\tsubj_a_1234\\n' +
-                    'SUBJ_B\\tsubj_b_7\\n' +
-                    'SUBJ_A\\tsubj_a_998\\n' +
-                    'SUBJ_D\\tsubj_d_3\\n'
+                    'SUBJ_A\\tsubj_a_1234\\t1234_SUBJ_A-1-A01-1\\n' +
+                    'SUBJ_B\\tsubj_b_7\\tSAMPLE_B\\n' +
+                    'SUBJ_A\\tsubj_a_998\\t998_SUBJ_A-1-A02-1\\n' +
+                    'SUBJ_D\\tsubj_d_3\\tSAMPLE_D\\n'
                 file("${params.outdir}/fl/linking.txt").text =
                     'sample_id\\tdeanon_sample_id\\tdeanon_patient_id\\n' +
                     'SUBJ_A\\tREAL_A_01\\tPAT_A\\n' +
@@ -40,6 +40,48 @@ nextflow_process {
                 'subj_b_7\tREAL_B_01\tPAT_B',
                 'subj_d_3\tREAL_D_01\tPAT_D',
             ] : "SUBJ_C is not in the samplesheet"
+        }
+    }
+
+    // Mixed keys as in the real file (2026-12-22): a run name links every run of its accession
+    test("Run-name linking keys link their runs and the other runs of the accession") {
+
+        when {
+            params { outdir = "$outputDir" }
+            process {
+                """
+                file("${params.outdir}/fl").mkdirs()
+                file("${params.outdir}/fl/pairs.txt").text =
+                    '23BM003644\\t23bm003644_522\\t522_23BM003644-1-AC01-5\\n' +
+                    '23BM003644\\t23bm003644_523\\t523_23BM003644-1-AB01-5\\n' +
+                    '23BM003644\\t23bm003644_217\\t217_23BM003644-A01\\n' +
+                    'ACC2\\tacc2_10\\t10_ACC2-1-A01-1\\n' +
+                    'ACC2\\tacc2_11\\t11_ACC2-1-A02-1\\n' +
+                    '23BM004967\\t23bm004967_1000\\t1000_23BM004967-1-A01-1\\n' +
+                    'ACC9\\tacc9_1\\t1_ACC9-A01\\n'
+                file("${params.outdir}/fl/linking.txt").text =
+                    'sample_id\\tdeanon_sample_id\\tdeanon_patient_id\\n' +
+                    '23BM003644-1-AC01-5\\tP3226_T1_B1\\tP3226\\n' +
+                    'ACC2-1-A01-1\\tX_T1_B1\\tX\\n' +
+                    'ACC2-1-A02-1\\tX_T1_B2\\tX\\n' +
+                    '23BM004967\\tP1000_T1_B1\\tP1000\\n'
+                input[0] = file("${params.outdir}/fl/pairs.txt")
+                input[1] = file("${params.outdir}/fl/linking.txt")
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            assert path(process.out[0][0].toString()).readLines() == [
+                'sample_id\tdeanon_sample_id\tdeanon_patient_id',
+                '23bm003644_217\tP3226_T1_B1_rep1\tP3226',
+                '23bm003644_522\tP3226_T1_B1_rep2\tP3226',
+                '23bm003644_523\tP3226_T1_B1_rep3\tP3226',
+                'acc2_10\tX_T1_B1\tX',
+                'acc2_11\tX_T1_B2\tX',
+                '23bm004967_1000\tP1000_T1_B1\tP1000',
+            ] : "ACC9 has no linking row"
         }
     }
 }

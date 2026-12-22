@@ -47,7 +47,7 @@ sample_id	deanon_sample_id	deanon_patient_id
 SAMPLE_001	PATIENT_001	PATIENT_001
 ```
 
-One patient may have multiple rows (one per sample). When the samplesheet holds several runs of one linking-file sample (same `subject_id`, e.g. repeats kept by the screening file), each run becomes its own sample of that patient, named `<deanon_sample_id>_rep1`, `_rep2`, … in run order, with a copy of the sample's clinical row; a sample with one run keeps its plain ID. `deanon_patient_id` is used to filter `data_clinical_patient.txt` to only patients whose samples are in the samplesheet.
+The first column (case-insensitive) is either the accession (`23BM004967`, the samplesheet `subject_id`) or a run name (`23BM003644-1-AC01-5`, the sample folder name without its leading `<digits>_`); a file may mix both. A run takes the row named after it, else the row of its accession (the part of a run name before its first `-`), so a run-name row also links the other runs of that accession. One patient may have multiple rows (one per sample). When several runs end up on one linking row (same `subject_id`, e.g. repeats kept by the screening file), each run becomes its own sample of that patient, named `<deanon_sample_id>_rep1`, `_rep2`, … in run order, with a copy of the sample's clinical row; a sample with one run keeps its plain ID. `deanon_patient_id` is used to filter `data_clinical_patient.txt` to only patients whose samples are in the samplesheet.
 
 **Patient file** (tab-separated): `patient_id`, `moh_id`, `age`, `sex`, `os_status`, `os_months`, `smoking_history`. `moh_id` is carried through to the `MOH_ID` column of `data_clinical_patient.txt`.
 
@@ -57,7 +57,7 @@ All listed columns are required. Other columns are ignored. `Unknown` and empty 
 
 > The `sample_id` column in the sample file must use the **deanonymized** (real) sample IDs — the same values that appear in the `deanon_sample_id` column of the linking file. Outputs are scoped to the samplesheet: only samples present in the samplesheet appear in `data_clinical_sample.txt`, `data_clinical_patient.txt`, and `case_lists/`, even if the sample file and patient file contain additional entries.
 
-> Samples whose `subject_id` is not in the linking file's first column (case-insensitive) are dropped before processing, with a warning and a list in `<outdir>/qc/unlinked_samples.tsv`: without a linking row they could only reach cBioPortal under their anonymised ID, which the validator rejects.
+> Samples linked neither by run nor by accession (see above) are dropped before processing, with a warning and a list in `<outdir>/qc/unlinked_samples.tsv`: without a linking row they could only reach cBioPortal under their anonymised ID, which the validator rejects.
 
 ### 2. Run the pipeline
 
